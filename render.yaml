@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: stock-order-flow-4
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/market-context
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: NEXT_PUBLIC_FINNHUB_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_POLYGON_API_KEY
+        sync: false
