@@ -1,0 +1,435 @@
+"use client";
+
+/**
+ * Client store for the Cheap Options Whale Hunter.
+ *
+ * Polls the server routes (keys never reach the browser): chain snapshots for
+ * the watchlist and trade/quote prints for the top candidates. If the server
+ * has no options provider configured the store reports NO LIVE DATA and shows
+ * nothing — it never substitutes generated data.
+ */
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import { OptionsHunterEngine, type HunterSnapshot } from "@/lib/options/hunterEngine";
+import { OptionsAlertEngine, type OptionsAlert } from "@/lib/options/alertEngine";
+import { ContractMemory, LocalStorageMemory } from "@/lib/options/contractMemory";
+import { summarizeOutcomes, type OutcomeSummary } from "@/lib/options/historical";
+import { marketContext, type IndexReading, type MarketContext } from "@/lib/options/integrated";
+import type { HunterConfig, SensitivityMode } from "@/lib/options/scanner";
+import type { OptionChainRow, OptionQuote, OptionTrade, OptionsFeedStatus, UnderlyingContext } from "@/lib/options/types";
+import { getEquityFlowSnapshot } from "@/lib/store/equityFlowStore";
+import type { UnderlyingFlowSummary } from "@/lib/marketdata/underlyingFlowBook";
+import { buildDailyReport, nyTradingDate, type DailyReport } from "@/lib/options/dailyReport";
+import type { NewsCatalystReport } from "@/lib/engine/v4/newsCatalyst";
+import type { MtfConfluenceReport } from "@/lib/engine/v4/mtfConfluence";
+import { sectorForSymbol, type MarketContextReport } from "@/lib/engine/v4/marketContext";
+import { notify, playChime } from "@/lib/alerts/delivery";
+
+export type HunterSortKey = "early" | "whale" | "acceleration" | "explosion" | "quality" | "premiumFlow" | "dataConfidence" | "lowestPremium" | "relativeVolume" | "largeTrades";
+
+export interface HunterFilters {
+  symbol: string;
+  right: "all" | "call" | "put";
+  minWhale: number;
+  minEarly: number;
+  minQuality: number;
+  maxSpreadPct: number;
+  excludeTrap: boolean;
+  requireConfirmation: boolean;
+  onlyEligible: boolean;
+}
+
+export type FeedState = "idle" | "starting" | "live" | "delayed" | "no-live-data" | "error";
+
+interface OptionsHunterState {
+  running: boolean;
+  feedState: FeedState;
+  feedMessage: string | null;
+  testMode: boolean;
+  provider: string | null;
+  tradeLevelAvailable: boolean | null;
+  watchlist: string[];
+  mode: SensitivityMode;
+  premiumMin: number;
+  premiumMax: number;
+  dteMin: number;
+  dteMax: number;
+  sortKey: HunterSortKey;
+  filters: HunterFilters;
+  snapshot: HunterSnapshot | null;
+  alerts: OptionsAlert[];
+  market: MarketContext | null;
+  /** Server-side live equity flow per watchlist symbol (null = no prints yet). */
+  underlyingFlows: Record<string, UnderlyingFlowSummary | null>;
+  telegram: { configured: boolean; tokenSet: boolean; lastError: string | null; sent: number };
+  checkTelegram: () => Promise<void>;
+  testTelegram: () => Promise<string>;
+  buildReport: (date?: string) => DailyReport;
+  sendReport: (date?: string) => Promise<string>;
+  outcomes: OutcomeSummary | null;
+  lastCycleAt: number | null;
+  soundOn: boolean;
+  start: () => void;
+  stop: () => void;
+  setWatchlist: (symbols: string[]) => void;
+  setMode: (mode: SensitivityMode) => void;
+  setRange: (r: Partial<Pick<OptionsHunterState, "premiumMin" | "premiumMax" | "dteMin" | "dteMax">>) => void;
+  setSort: (k: HunterSortKey) => void;
+  setFilters: (f: Partial<HunterFilters>) => void;
+  clearAlerts: () => void;
+  toggleSound: () => void;
+}
+
+const DEFAULT_FILTERS: HunterFilters = { symbol: "", right: "all", minWhale: 0, minEarly: 0, minQuality: 0, maxSpreadPct: 100, excludeTrap: false, requireConfirmation: false, onlyEligible: false };
+const CHAIN_INTERVAL_MS = 20_000;
+const TRADES_INTERVAL_MS = 10_000;
+const MARKET_INTERVAL_MS = 60_000;
+const TRADE_CANDIDATES = 8;
+
+// ── Module-level runtime (not serialized) ──
+let engine: OptionsHunterEngine | null = null;
+const alertsEngine = new OptionsAlertEngine();
+let memory: ContractMemory | null = null;
+let memoryIsTest: boolean | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let lastChainAt = 0;
+let lastMarketAt = 0;
+let lastTradeSince = new Map<string, number>();
+let serverFlows: Record<string, UnderlyingFlowSummary | null> = {};
+
+// ── Context from the Radar 4.0 engines (news, earnings, MTF, sector) — refreshed slowly ──
+type Ctx = { news?: { at: number; r: NewsCatalystReport | null }; earn?: { at: number; t: number | null }; mtf?: { at: number; r: MtfConfluenceReport | null } };
+const symCtx = new Map<string, Ctx>();
+let marketCtx: { at: number; r: MarketContextReport | null } = { at: 0, r: null };
+const NEWS_TTL = 15 * 60_000, EARN_TTL = 6 * 3600_000, MTF_TTL = 5 * 60_000, MKT_TTL = 5 * 60_000;
+
+async function refreshSymbolContext(symbol: string): Promise<void> {
+  const c = symCtx.get(symbol) ?? {};
+  const now = Date.now();
+  try {
+    if (!c.news || now - c.news.at > NEWS_TTL) {
+      const { status, body } = await getJson(`/api/news/${encodeURIComponent(symbol)}`);
+      c.news = { at: now, r: status === 200 ? (body as unknown as NewsCatalystReport) : null };
+    }
+    if (!c.earn || now - c.earn.at > EARN_TTL) {
+      const { status, body } = await getJson(`/api/earnings/${encodeURIComponent(symbol)}`);
+      c.earn = { at: now, t: status === 200 && typeof body.earningsAt === "number" ? body.earningsAt : null };
+    }
+    if (!c.mtf || now - c.mtf.at > MTF_TTL) {
+      const { status, body } = await getJson(`/api/mtf/${encodeURIComponent(symbol)}`);
+      c.mtf = { at: now, r: status === 200 && Array.isArray((body as { frames?: unknown }).frames) ? (body as unknown as MtfConfluenceReport) : null };
+    }
+  } catch { /* keep last known */ }
+  symCtx.set(symbol, c);
+}
+
+async function refreshMarketContext(): Promise<void> {
+  if (Date.now() - marketCtx.at < MKT_TTL) return;
+  try {
+    const { status, body } = await getJson("/api/market-context");
+    marketCtx = { at: Date.now(), r: status === 200 ? (body as unknown as MarketContextReport) : null };
+  } catch { marketCtx = { at: Date.now(), r: null }; }
+}
+
+function contextExtras(symbol: string, stockChangePct: number | null): Pick<UnderlyingContext, "earningsAt" | "catalyst" | "mtf" | "sector"> {
+  const c = symCtx.get(symbol);
+  const news = c?.news?.r;
+  const latest = news?.items?.length ? [...news.items].sort((a, b) => a.ageHours - b.ageHours)[0] : null;
+  const mtf = c?.mtf?.r;
+  const sec = sectorForSymbol(symbol);
+  const secSnap = marketCtx.r?.sectors?.[sec.etf] ?? marketCtx.r?.indices?.[sec.etf] ?? null;
+  const secChg = secSnap?.changePct ?? null;
+  return {
+    earningsAt: c?.earn?.t ?? null,
+    catalyst: news ? { recent: news.recentCatalystFound, tone: news.dominantTone, ageHours: latest?.ageHours ?? null, categoryAr: latest?.categoryAr ?? null, title: latest?.title ?? null } : null,
+    mtf: mtf ? { bias: mtf.dominantBias, alignmentScore: mtf.alignmentScore, bullish: mtf.bullishCount, bearish: mtf.bearishCount, total: mtf.totalFrames } : null,
+    sector: { etf: sec.etf, nameAr: sec.ar, sectorChangePct: secChg, rsVsSector: stockChangePct !== null && secChg !== null && sec.etf !== symbol ? stockChangePct - secChg : null },
+  };
+}
+
+async function postJson(url: string, data: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  let body: Record<string, unknown> = {};
+  try { body = (await res.json()) as Record<string, unknown>; } catch { /* non-JSON */ }
+  return { status: res.status, body };
+}
+
+/** Minutes since midnight New York for `ms`. */
+function nyMinutes(ms: number): number {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hour12: false, weekday: "short" }).formatToParts(new Date(ms));
+  const wd = p.find((x) => x.type === "weekday")?.value;
+  if (wd === "Sat" || wd === "Sun") return -1;
+  return (Number(p.find((x) => x.type === "hour")?.value) % 24) * 60 + Number(p.find((x) => x.type === "minute")?.value);
+}
+
+function reportSentKey(date: string, test: boolean) { return `sof.reportSent.${date}.${test ? "test" : "real"}`; }
+
+async function refreshServerFlows(symbols: string[]): Promise<void> {
+  if (!symbols.length) return;
+  try {
+    const { status, body } = await getJson(`/api/equities/flow?symbols=${encodeURIComponent(symbols.join(","))}`);
+    if (status === 200 && body.flows && typeof body.flows === "object") serverFlows = body.flows as Record<string, UnderlyingFlowSummary | null>;
+  } catch { /* flows stay as last known */ }
+}
+
+const yahooCtx = new Map<string, { price: number | null; changePct: number | null; high: number | null; low: number | null; at: number }>();
+
+function getEngine(s: OptionsHunterState): OptionsHunterEngine {
+  const cfg: Partial<HunterConfig> = { mode: s.mode, premiumMin: s.premiumMin, premiumMax: s.premiumMax, dteMin: s.dteMin, dteMax: s.dteMax };
+  if (!engine) engine = new OptionsHunterEngine(cfg);
+  else engine.setConfig(cfg);
+  return engine;
+}
+
+/** TEST-feed opportunities are stored separately so they never pollute real statistics. */
+function getMemory(test = false): ContractMemory {
+  if (!memory || memoryIsTest !== test) {
+    memory?.flush();
+    memory = new ContractMemory(new LocalStorageMemory(test ? "sof.contractMemory.test.v1" : "sof.contractMemory.v1"));
+    memoryIsTest = test;
+  }
+  return memory;
+}
+
+async function getJson(url: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(url, { cache: "no-store" });
+  let body: Record<string, unknown> = {};
+  try { body = (await res.json()) as Record<string, unknown>; } catch { /* non-JSON */ }
+  return { status: res.status, body };
+}
+
+async function refreshYahoo(symbol: string): Promise<void> {
+  // Delayed context only (price change, intraday high/low). Never used as option data.
+  try {
+    const { status, body } = await getJson(`/api/yahoo/chart/${encodeURIComponent(symbol)}?interval=5m&range=1d`);
+    if (status !== 200) return;
+    const r = (body.chart as { result?: Array<{ meta?: { regularMarketPrice?: number; chartPreviousClose?: number }; indicators?: { quote?: Array<{ high?: (number | null)[]; low?: (number | null)[] }> } }> })?.result?.[0];
+    const price = r?.meta?.regularMarketPrice ?? null;
+    const prev = r?.meta?.chartPreviousClose ?? null;
+    const highs = (r?.indicators?.quote?.[0]?.high ?? []).slice(0, -1).filter((x): x is number => typeof x === "number");
+    const lows = (r?.indicators?.quote?.[0]?.low ?? []).slice(0, -1).filter((x): x is number => typeof x === "number");
+    yahooCtx.set(symbol, {
+      price, changePct: price && prev ? (price / prev - 1) * 100 : null,
+      high: highs.length ? Math.max(...highs) : null, low: lows.length ? Math.min(...lows) : null, at: Date.now(),
+    });
+  } catch { /* context stays unknown */ }
+}
+
+function underlyingContext(symbol: string, chainPrice: number | null): UnderlyingContext {
+  const y = yahooCtx.get(symbol);
+  const eq = getEquityFlowSnapshot(symbol);
+  const liveFlow = eq && eq.dataMode === "live" && Date.now() - eq.timestamp < 120_000 ? eq : undefined;
+  // Server-side flow covers every watchlist symbol, not just the one open on the chart.
+  const sf = serverFlows[symbol];
+  const serverFlow = !liveFlow && sf && sf.dataMode === "live" && Date.now() - sf.timestamp < 180_000 && sf.trades60 > 0 ? sf : undefined;
+  return {
+    symbol, timestamp: Date.now(),
+    price: liveFlow?.lastPrice || serverFlow?.lastPrice || chainPrice || y?.price || null,
+    changePct: y?.changePct ?? null,
+    relativeVolume: liveFlow?.volumeMultiple ?? serverFlow?.volumeMultiple ?? 0,
+    flow: serverFlow ? {
+      imbalance60: serverFlow.imbalance60, imbalance300: serverFlow.imbalance300, deltaVelocity: serverFlow.deltaVelocity,
+      volumeMultiple: serverFlow.volumeMultiple, accumulation: serverFlow.accumulation, distribution: serverFlow.distribution,
+      absorptionSide: serverFlow.absorptionSide, largeBuys: serverFlow.largeBuys, largeSells: serverFlow.largeSells, dataConfidence: serverFlow.dataConfidence,
+    } : liveFlow ? {
+      imbalance60: liveFlow.windows[60]?.imbalance ?? 0, imbalance300: liveFlow.windows[300]?.imbalance ?? 0,
+      deltaVelocity: liveFlow.deltaVelocity, volumeMultiple: liveFlow.volumeMultiple,
+      accumulation: liveFlow.pressure.accumulation.state, distribution: liveFlow.pressure.distribution.state,
+      absorptionSide: liveFlow.absorptionSide, largeBuys: liveFlow.largeCluster.buyCount, largeSells: liveFlow.largeCluster.sellCount,
+      dataConfidence: liveFlow.dataConfidence.score,
+    } : undefined,
+    resistance: y?.high ?? null, support: y?.low ?? null,
+    ...contextExtras(symbol, y?.changePct ?? null),
+  };
+}
+
+export const useOptionsHunterStore = create<OptionsHunterState>()(
+  persist(
+    (set, get) => {
+      const cycle = async () => {
+        const s = get();
+        if (!s.running) return;
+        const eng = getEngine(s);
+        const now = Date.now();
+        try {
+          // 1) Chain snapshots (all watchlist underlyings).
+          // Free plans allow ~200 requests/min: scale the chain cadence with the watchlist size.
+          const chainEvery = Math.max(CHAIN_INTERVAL_MS, s.watchlist.length * (get().testMode ? 5_000 : 2_000));
+          if (now - lastChainAt >= chainEvery) {
+            lastChainAt = now;
+            let anyLive = false, anyDelayed = false, noData = false, errorMsg: string | null = null;
+            await refreshServerFlows(s.watchlist);
+            await refreshMarketContext();
+            set({ underlyingFlows: { ...serverFlows } });
+            let hasTrades = false, hasQuotes = false, hasGreeks = false, latency: number | null = null, testMode = false, provider: string | null = null;
+            for (const u of s.watchlist) {
+              const q = new URLSearchParams({ dteMin: String(s.dteMin), dteMax: String(s.dteMax), pmin: String(s.premiumMin), pmax: String(s.premiumMax) });
+              const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
+              if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
+              if (status !== 200) { errorMsg = String(body.message ?? `HTTP ${status}`); continue; }
+              const rows = (body.rows as OptionChainRow[]) ?? [];
+              if (body.mode === "delayed") anyDelayed = true; else if (rows.length) anyLive = true;
+              hasTrades ||= body.hasTrades === true; hasQuotes ||= body.hasQuotes === true; hasGreeks ||= body.hasGreeks === true;
+              latency = typeof body.latencyMs === "number" ? body.latencyMs : latency;
+              testMode ||= body.testMode === true;
+              provider = typeof body.provider === "string" ? body.provider : provider;
+              if (!yahooCtx.has(u) || now - (yahooCtx.get(u)?.at ?? 0) > MARKET_INTERVAL_MS) await refreshYahoo(u);
+              await refreshSymbolContext(u);
+              eng.setUnderlying(underlyingContext(u, rows.find((r) => r.underlyingPrice)?.underlyingPrice ?? null));
+              eng.ingestChain(rows, Date.now());
+            }
+            if (noData) {
+              eng.setFeedStatus({ provider: "none", mode: "none", connected: false, tradeLevel: false, quotes: false, greeks: false, lastEventAt: null, latencyMs: null, message: errorMsg ?? "NO LIVE DATA" });
+              set({ feedState: "no-live-data", feedMessage: errorMsg, snapshot: eng.evaluate(Date.now()) });
+              schedule(60_000);
+              return;
+            }
+            const status: OptionsFeedStatus = {
+              provider: provider ?? "unknown", testMode, tradeLagMs: anyDelayed && !anyLive ? 15 * 60_000 : 0, mode: anyLive ? "live" : anyDelayed ? "delayed" : "none", connected: anyLive || anyDelayed,
+              tradeLevel: get().tradeLevelAvailable === true, quotes: hasQuotes, greeks: hasGreeks, lastEventAt: Date.now(), latencyMs: latency,
+              message: errorMsg ?? undefined,
+            };
+            eng.setFeedStatus(status);
+            set({ testMode, provider, feedState: anyLive ? "live" : anyDelayed ? "delayed" : errorMsg ? "error" : "no-live-data", feedMessage: errorMsg ?? (anyDelayed && !anyLive ? "Provider reports DELAYED / INDICATIVE data" : null) });
+            if (!hasTrades && get().tradeLevelAvailable === null) set({ tradeLevelAvailable: false });
+          }
+          // 2) Trade-level prints for top candidates (when the plan allows).
+          if (get().tradeLevelAvailable !== false || get().tradeLevelAvailable === null) {
+            for (const id of eng.tradePollCandidates(TRADE_CANDIDATES)) {
+              const since = lastTradeSince.get(id) ?? Date.now() - 15 * 60_000;
+              const { status, body } = await getJson(`/api/options/trades?contract=${encodeURIComponent(id)}&since=${since}`);
+              if (status === 401 || status === 403) { set({ tradeLevelAvailable: false }); break; }
+              if (status !== 200) continue;
+              set({ tradeLevelAvailable: true });
+              const trades = (body.trades as OptionTrade[]) ?? [];
+              const quotes = (body.quotes as OptionQuote[]) ?? [];
+              // Interleave by time so each print meets the quote live at that moment.
+              const events: Array<{ t: number; q?: OptionQuote; tr?: OptionTrade }> = [
+                ...quotes.map((q) => ({ t: q.timestamp, q })), ...trades.map((tr) => ({ t: tr.timestamp + 0.5, tr })),
+              ].sort((a, b) => a.t - b.t);
+              for (const e of events) { if (e.q) eng.ingestQuote(e.q); else if (e.tr) eng.ingestTrade(e.tr); }
+              if (trades.length) lastTradeSince.set(id, trades[trades.length - 1].timestamp);
+            }
+          }
+          // 3) Market context (delayed index data, labelled as such).
+          if (now - lastMarketAt >= MARKET_INTERVAL_MS) {
+            lastMarketAt = now;
+            const readings: IndexReading[] = [];
+            for (const sym of ["SPY", "QQQ", "IWM", "^VIX"]) {
+              await refreshYahoo(sym);
+              const y = yahooCtx.get(sym);
+              if (y) readings.push({ symbol: sym, changePct: y.changePct, price: y.price, source: "yahoo", delayed: true });
+            }
+            set({ market: marketContext(readings) });
+          }
+          // 4) Evaluate, alert, remember.
+          const t = Date.now();
+          const snap = eng.evaluate(t);
+          const isTest = snap.feed.testMode === true;
+          const newAlerts = alertsEngine.process(snap.rows, eng.getConfig(), t, snap.feed.provider, isTest);
+          const mem = getMemory(isTest);
+          mem.observe(snap.rows, t, snap.feed.provider);
+          mem.enforceRetention(t);
+          mem.flush();
+          if (newAlerts.length) {
+            if (get().soundOn) playChime(newAlerts.some((a) => a.type === "WHALE TRAP" || a.type === "EXIT WARNING") ? "warn" : "buy");
+            for (const a of newAlerts.slice(0, 3)) notify(`${a.test ? "[TEST] " : ""}${a.type} · ${a.label}`, `${a.activitySummary} · Whale ${a.whale} · Early ${a.early}`, a.contractId, !get().soundOn);
+          }
+          const tg = get().telegram;
+          if (tg.configured && newAlerts.length) {
+            void postJson("/api/notify/telegram", { kind: "alerts", alerts: newAlerts }).then(({ body }) => {
+              const sent = typeof body.sent === "number" ? body.sent : 0;
+              const errs = Array.isArray(body.errors) && body.errors.length ? String(body.errors[0]) : null;
+              set((st) => ({ telegram: { ...st.telegram, sent: st.telegram.sent + sent, lastError: errs ?? st.telegram.lastError } }));
+            }).catch(() => undefined);
+          }
+          // Daily report once per trading day, after 16:05 New York (i.e. after the close).
+          const nyMin = nyMinutes(t);
+          if (tg.configured && nyMin >= 16 * 60 + 5) {
+            const date = nyTradingDate(t);
+            let done = false;
+            try { done = localStorage.getItem(reportSentKey(date, isTest)) === "1"; } catch { done = false; }
+            if (!done) {
+              try { localStorage.setItem(reportSentKey(date, isTest), "1"); } catch { /* storage unavailable */ }
+              void postJson("/api/notify/telegram", { kind: "report", report: buildDailyReport(mem.all(), date, isTest) }).catch(() => undefined);
+            }
+          }
+          set((st) => ({ snapshot: snap, lastCycleAt: t, alerts: [...newAlerts, ...st.alerts].slice(0, 100), outcomes: summarizeOutcomes(mem.all()) }));
+        } catch (e) {
+          set({ feedState: "error", feedMessage: e instanceof Error ? e.message : String(e) });
+        }
+        schedule(TRADES_INTERVAL_MS);
+      };
+      const schedule = (ms: number) => {
+        if (timer) clearTimeout(timer);
+        if (get().running) timer = setTimeout(() => void cycle(), ms);
+      };
+      return {
+        running: false, feedState: "idle", feedMessage: null, testMode: false, provider: null, tradeLevelAvailable: null,
+        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced",
+        premiumMin: 0.1, premiumMax: 0.3, dteMin: 3, dteMax: 45, sortKey: "early", filters: DEFAULT_FILTERS,
+        snapshot: null, alerts: [], market: null, underlyingFlows: {}, outcomes: null, lastCycleAt: null, soundOn: false,
+        telegram: { configured: false, tokenSet: false, lastError: null, sent: 0 },
+        checkTelegram: async () => {
+          try {
+            const { status, body } = await getJson("/api/notify/telegram");
+            if (status === 200) set((st) => ({ telegram: { ...st.telegram, configured: body.configured === true, tokenSet: body.tokenSet === true } }));
+          } catch { /* stays unconfigured */ }
+        },
+        testTelegram: async () => {
+          const { status, body } = await postJson("/api/notify/telegram", { kind: "test" });
+          if (status === 200) return "تم الإرسال — تحقق من تيليجرام";
+          return String(body.error ?? `HTTP ${status}`);
+        },
+        buildReport: (date) => {
+          const test = get().testMode;
+          return buildDailyReport(getMemory(test).all(), date ?? nyTradingDate(Date.now()), test);
+        },
+        sendReport: async (date) => {
+          const report = get().buildReport(date);
+          const { status, body } = await postJson("/api/notify/telegram", { kind: "report", report });
+          if (status === 200 && body.sent === 1) return "تم إرسال التقرير";
+          return String(body.error ?? body.skipped ?? `HTTP ${status}`);
+        },
+        start: () => {
+          if (get().running) return;
+          void get().checkTelegram();
+          lastChainAt = 0; lastMarketAt = 0;
+          set({ running: true, feedState: "starting", feedMessage: null });
+          void cycle();
+        },
+        stop: () => {
+          if (timer) clearTimeout(timer);
+          timer = null;
+          set({ running: false, feedState: "idle" });
+        },
+        setWatchlist: (symbols) => {
+          const clean = [...new Set(symbols.map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,9}$/.test(x)))].slice(0, 25);
+          engine?.reset(); lastTradeSince = new Map(); lastChainAt = 0;
+          set({ watchlist: clean });
+        },
+        setMode: (mode) => { set({ mode }); if (engine) getEngine(get()); },
+        setRange: (r) => { set(r); engine?.reset(); lastChainAt = 0; },
+        setSort: (sortKey) => set({ sortKey }),
+        setFilters: (f) => set((s) => ({ filters: { ...s.filters, ...f } })),
+        clearAlerts: () => set({ alerts: [] }),
+        toggleSound: () => set((s) => ({ soundOn: !s.soundOn })),
+      };
+    },
+    {
+      name: "stockflow-options-hunter",
+      version: 1,
+      storage: createJSONStorage(() => localStorage),
+      skipHydration: true,
+      partialize: (s: OptionsHunterState) => ({ watchlist: s.watchlist, mode: s.mode, premiumMin: s.premiumMin, premiumMax: s.premiumMax, dteMin: s.dteMin, dteMax: s.dteMax, sortKey: s.sortKey, filters: s.filters, soundOn: s.soundOn }),
+    },
+  ),
+);
+
+/** Exposed for the replay/memory panel. */
+export function getContractMemory(): ContractMemory {
+  return getMemory(useOptionsHunterStore.getState().testMode);
+}
+export function getHunterEngine(): OptionsHunterEngine | null {
+  return engine;
+}

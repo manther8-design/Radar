@@ -1,0 +1,63 @@
+import { connection, NextRequest, NextResponse } from "next/server";
+import { telegramConfig, sendTelegram, alreadySent, discoverChats } from "@/lib/server/telegram";
+import { formatAlert, formatReport } from "@/lib/notify/telegramFormat";
+import { guardRequest } from "@/lib/server/apiGuard";
+import type { OptionsAlert } from "@/lib/options/alertEngine";
+import type { DailyReport } from "@/lib/options/dailyReport";
+
+/**
+ * GET  → { configured, tokenSet, types } ; GET ?discover=1 → recent chat ids (setup helper)
+ * POST { kind: "test" } | { kind: "alerts", alerts } | { kind: "report", report }
+ */
+function json(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export async function GET(req: NextRequest) {
+  await connection();
+  const guard = guardRequest(req.headers, { perMinute: 20 });
+  if (!guard.ok) return json({ error: guard.error }, guard.status);
+  const cfg = telegramConfig();
+  if (req.nextUrl.searchParams.get("discover") === "1") {
+    if (!cfg.tokenSet) return json({ error: "Set TELEGRAM_BOT_TOKEN first" }, 400);
+    return json({ chats: await discoverChats(), hint: "Send any message to your bot first, then put the chat id in TELEGRAM_CHAT_ID." });
+  }
+  return json({ configured: cfg.configured, tokenSet: cfg.tokenSet, types: cfg.types, sendTest: cfg.sendTest, sendReport: cfg.sendReport });
+}
+
+const isAlert = (a: unknown): a is OptionsAlert => {
+  const x = a as OptionsAlert;
+  return !!x && typeof x.id === "string" && typeof x.type === "string" && typeof x.label === "string" && Array.isArray(x.triggerReasons) && Array.isArray(x.negatives);
+};
+
+export async function POST(req: NextRequest) {
+  await connection();
+  const guard = guardRequest(req.headers, { perMinute: 60 });
+  if (!guard.ok) return json({ error: guard.error }, guard.status);
+  const cfg = telegramConfig();
+  if (!cfg.configured) return json({ sent: 0, error: "Telegram not configured (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)" }, 503);
+  let body: { kind?: string; alerts?: unknown[]; report?: DailyReport };
+  try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+
+  if (body.kind === "test") {
+    const r = await sendTelegram("✅ <b>stockflow</b> — Telegram متصل. ستصلك التنبيهات المهمة هنا.");
+    return json({ sent: r.ok ? 1 : 0, error: r.error }, r.ok ? 200 : 502);
+  }
+  if (body.kind === "report" && body.report && typeof body.report.date === "string") {
+    if (!cfg.sendReport) return json({ sent: 0, skipped: "reports disabled" });
+    if (alreadySent(`report|${body.report.date}|${body.report.test}`)) return json({ sent: 0, skipped: "duplicate" });
+    const r = await sendTelegram(formatReport(body.report));
+    return json({ sent: r.ok ? 1 : 0, error: r.error }, r.ok ? 200 : 502);
+  }
+  if (body.kind === "alerts" && Array.isArray(body.alerts)) {
+    let sent = 0;
+    const errors: string[] = [];
+    for (const a of body.alerts.slice(0, 10)) {
+      if (!isAlert(a) || !cfg.types.includes(a.type) || (a.test && !cfg.sendTest) || alreadySent(a.id)) continue;
+      const r = await sendTelegram(formatAlert(a));
+      if (r.ok) sent++; else errors.push(r.error ?? "error");
+    }
+    return json({ sent, errors });
+  }
+  return json({ error: "Unknown kind" }, 400);
+}
