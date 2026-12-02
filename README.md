@@ -147,3 +147,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 - Watch summary prices: extended-hours (pre/post) price from the last Yahoo bar instead of the frozen regular close; live Alpaca price (<60 s) preferred, with a green dot; session tag and update age in the price cell; Yahoo refresh 30 s.
 - 🐋 options launcher moved to bottom-right; Next.js dev badge moved to top-right.
 - Alert pop-ups (right side) are off by default — re-enable from Alerts menu → Delivery → On-screen pop-ups. Alerts are still logged in the bell menu.
+
+## v3.6.2
+- Watch board: when the chart timeframe is hourly/daily (no extended-hours bars), the displayed price comes from the latest 1-minute print (incl. pre/post), refreshed every 30 s.

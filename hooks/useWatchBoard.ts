@@ -77,7 +77,24 @@ async function fetchCard(
     provider: "yahoo-ohlcv",
     recentErrorCount: recentErrs,
   });
-  return { ...card, session, priceAt: priceAt ?? null };
+  const out: WatchCardState = { ...card, session, priceAt: priceAt ?? null };
+  // Daily/hourly bars don't carry pre/post prints and can lag; fetch the
+  // latest 1-minute print (incl. extended hours) for the displayed price.
+  if (interval !== "1m" && (priceAt == null || Date.now() - priceAt > 2 * 60_000)) {
+    try {
+      const r = await fetch(`/api/yahoo/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d`, { signal, cache: "no-store" });
+      if (r.ok) {
+        const live = parseYahooChart(await r.json());
+        if (live.price != null && live.priceAt != null && live.priceAt > (priceAt ?? 0)) {
+          out.price = live.price;
+          out.changePct = live.changePct ?? out.changePct;
+          out.session = live.session;
+          out.priceAt = live.priceAt;
+        }
+      }
+    } catch { /* keep bar price */ }
+  }
+  return out;
 }
 
 /** Poll Yahoo for the 20-slot watch board and score each symbol. */
