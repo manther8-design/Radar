@@ -7,6 +7,8 @@ import { guardRequest } from "@/lib/server/apiGuard";
 import { activeOptionsProvider, providerTestMode } from "@/lib/providers/options/select";
 import { fetchAlpacaOptionTrades } from "@/lib/providers/alpaca/optionsServer";
 import { ALPACA_OPTIONS_PROVIDER_ID } from "@/lib/providers/alpaca/normalize";
+import { fetchThetaOptionTrades } from "@/lib/providers/thetadata/server";
+import { THETADATA_PROVIDER_ID } from "@/lib/providers/thetadata/normalize";
 
 /**
  * Trade prints + quotes for one option contract since `since` (ms).
@@ -29,6 +31,16 @@ export async function GET(req: NextRequest) {
   const now = Date.now();
   const sinceRaw = Number(req.nextUrl.searchParams.get("since"));
   const since = Number.isFinite(sinceRaw) && sinceRaw > now - 6 * 3600_000 && sinceRaw < now ? sinceRaw : now - 15 * 60_000;
+  if (provider === "thetadata") {
+    const t0 = Date.now();
+    try {
+      const trades = await fetchThetaOptionTrades(id, since);
+      return json({ status: "LIVE", provider: THETADATA_PROVIDER_ID, testMode: false, contract: id, since, fetchedAt: Date.now(), latencyMs: Date.now() - t0, trades, quotes: [], quotesUnavailable: true });
+    } catch (e) {
+      const pe = e instanceof ProviderError ? e : new ProviderError("Unexpected provider error", "upstream", 502);
+      return json({ status: "ERROR", provider: THETADATA_PROVIDER_ID, kind: pe.kind, message: pe.message, trades: [], quotes: [] }, pe.status);
+    }
+  }
   if (provider === "alpaca") {
     const t0 = Date.now();
     try {

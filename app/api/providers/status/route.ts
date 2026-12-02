@@ -4,6 +4,7 @@ import { guardRequest } from "@/lib/server/apiGuard";
 import { alpacaConfig } from "@/lib/providers/alpaca/server";
 import { activeOptionsProvider, providerTestMode } from "@/lib/providers/options/select";
 import { alpacaStockHub } from "@/lib/server/alpacaStockHub";
+import { thetaConfig } from "@/lib/providers/thetadata/server";
 
 /** Which providers are configured. Booleans only — never key material. */
 export async function GET(req: NextRequest) {
@@ -12,11 +13,16 @@ export async function GET(req: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
   const m = massiveConfig();
   const a = alpacaConfig();
+  const t = thetaConfig();
   const active = activeOptionsProvider();
   return NextResponse.json({
     activeOptionsProvider: active,
     testMode: providerTestMode(active),
     options: [{
+      id: "thetadata-options", label: `ThetaData (${t.plan})`, configured: t.configured,
+      capabilities: t.tradesAvailable ? ["options-chain", "options-trades"] : ["options-chain"],
+      coverageNote: t.tradesAvailable ? "Real-time OPRA via local Theta Terminal: snapshots + trade prints." : "Real-time OPRA snapshots via local Theta Terminal (Value): volume deltas, no trade-level prints.",
+    }, {
       id: "alpaca-options", label: `Alpaca Options (${a.optionsFeed})`, configured: a.configured,
       capabilities: ["options-chain", "options-trades"],
       coverageNote: a.optionsFeed === "opra" ? "Real-time OPRA (paid)." : "INDICATIVE (free): derived quotes, trades delayed 15 min — TEST mode only.",

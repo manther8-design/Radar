@@ -7,6 +7,8 @@ import { activeOptionsProvider, providerTestMode } from "@/lib/providers/options
 import { fetchAlpacaChain } from "@/lib/providers/alpaca/optionsServer";
 import { ALPACA_OPTIONS_PROVIDER_ID } from "@/lib/providers/alpaca/normalize";
 import type { OptionChainRow } from "@/lib/options/types";
+import { fetchThetaChain, thetaConfig } from "@/lib/providers/thetadata/server";
+import { THETADATA_PROVIDER_ID } from "@/lib/providers/thetadata/normalize";
 
 /**
  * Options chain snapshot for one underlying (server-side keys only).
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
   if (!isValidUnderlying(underlying)) return json({ status: "ERROR", message: "Invalid underlying symbol" }, 400);
   const provider = activeOptionsProvider();
   if (!provider) {
-    return json({ status: "NO_LIVE_DATA", provider: null, underlying, rows: [], message: "No options data provider configured. Set ALPACA_API_KEY_ID + ALPACA_API_SECRET_KEY or MASSIVE_API_KEY (server-side) — see docs/OPTIONS_PROVIDER_SETUP.md." }, 503);
+    return json({ status: "NO_LIVE_DATA", provider: null, underlying, rows: [], message: "No options data provider configured. Set THETADATA_ENABLED=true (Theta Terminal running), ALPACA_API_KEY_ID + ALPACA_API_SECRET_KEY, or MASSIVE_API_KEY (server-side) — see docs/OPTIONS_PROVIDER_SETUP.md." }, 503);
   }
   const sp = req.nextUrl.searchParams;
   const clampNum = (v: string | null, lo: number, hi: number, d: number) => {
@@ -58,6 +60,22 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
     const p = r.lastTrade?.price ?? (r.quote ? (r.quote.bid + r.quote.ask) / 2 : null);
     return p === null ? false : p >= pmin * 0.5 && p <= pmax * 1.5;
   });
+  if (provider === "thetadata") {
+    try {
+      const c = await fetchThetaChain(underlying, { dteMin, dteMax, type: type === "call" || type === "put" ? type : undefined });
+      const plan = thetaConfig().plan;
+      return json({
+        status: c.rows.length ? "LIVE" : "EMPTY",
+        provider: THETADATA_PROVIDER_ID, feed: plan, testMode: false, underlying, fetchedAt: Date.now(), latencyMs: Date.now() - t0,
+        mode: "live", hasQuotes: c.hasQuotes, hasTrades: false, hasGreeks: false,
+        rows: priceFilter(c.rows), total: c.rows.length, rejected: c.rejected, truncated: false,
+        message: [plan === "value" ? "ThetaData Value: real-time snapshots (volume deltas), no trade-level prints" : null, c.oiAvailable ? null : "Open interest unavailable"].filter(Boolean).join(" · ") || undefined,
+      });
+    } catch (e) {
+      const pe = e instanceof ProviderError ? e : new ProviderError("Unexpected provider error", "upstream", 502);
+      return json({ status: pe.kind === "not-configured" ? "NO_LIVE_DATA" : "ERROR", provider: THETADATA_PROVIDER_ID, underlying, kind: pe.kind, message: pe.message, rows: [] }, pe.status);
+    }
+  }
   if (provider === "alpaca") {
     try {
       const c = await fetchAlpacaChain(underlying, { dteMin, dteMax, type: type === "call" || type === "put" ? type : undefined, maxPages });
