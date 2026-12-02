@@ -61,13 +61,17 @@ export async function fetchThetaChain(underlying: string, opts: { dteMin: number
   let oiAvailable = true;
   const ck = `${underlying}|${base.max_dte}|${opts.type ?? ""}`;
   const c = oiCache.get(ck);
-  if (c && now - c.at < OI_TTL_MS) openInterest = c.rows;
+  if (c && now - c.at < OI_TTL_MS) { openInterest = c.rows; oiAvailable = c.rows.length > 0; }
   else {
     try {
       openInterest = await thetaGet("/option/snapshot/open_interest", base);
       oiCache.set(ck, { at: now, rows: openInterest });
       if (oiCache.size > 200) oiCache.delete(oiCache.keys().next().value as string);
-    } catch { oiAvailable = false; }
+    } catch {
+      // Not in this plan (or temporarily down): don't retry every poll — remember for 30 min.
+      oiAvailable = false;
+      oiCache.set(ck, { at: now, rows: [] });
+    }
   }
   // Underlying price: Alpaca latest trade when configured (Theta stock data is a separate subscription).
   let underlyingPrice: number | null = null;
