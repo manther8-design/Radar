@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import {
   DEFAULT_ALERT_SETTINGS,
   type AlertEvent,
@@ -141,7 +142,7 @@ export const useAlertStore = create<AlertStore>()(
     {
       name: "oft-alerts",
       version: 4,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
       partialize: (state) => ({ settings: state.settings }),
       merge: (persisted, current) => {

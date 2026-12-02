@@ -10,6 +10,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { OptionsHunterEngine, type HunterSnapshot } from "@/lib/options/hunterEngine";
 import { OptionsAlertEngine, type OptionsAlert } from "@/lib/options/alertEngine";
 import { ContractMemory, LocalStorageMemory } from "@/lib/options/contractMemory";
@@ -419,7 +420,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
     {
       name: "stockflow-options-hunter",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
       partialize: (s: OptionsHunterState) => ({ watchlist: s.watchlist, mode: s.mode, premiumMin: s.premiumMin, premiumMax: s.premiumMax, dteMin: s.dteMin, dteMax: s.dteMax, sortKey: s.sortKey, filters: s.filters, soundOn: s.soundOn }),
     },

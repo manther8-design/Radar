@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { applyTheme, type Theme } from "@/lib/theme";
 import type { HeatmapSettings, PanelVisibility, ToolProfile } from "@/lib/types/market";
 
@@ -160,7 +161,7 @@ export const useUIStore = create<UIStore>()(
     {
       name: "oft-ui-preferences",
       version: 8,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       // Hydrated manually after mount to keep SSR markup stable.
       skipHydration: true,
       partialize: (state) => ({

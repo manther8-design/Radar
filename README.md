@@ -153,3 +153,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.6.3
 - Fix hydration mismatch on the watch summary (render-time clock moved to client state; fixed number locale).
+
+## v3.6.4
+- Fix QuotaExceededError: options contract memory capped at ~1.5 MB per key (60 score points, 400 contracts, shrinks automatically); all persisted stores use a safe storage that frees regenerable keys on quota errors and never crashes.

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { STOCK_SYMBOLS } from "@/lib/config/venues";
 
 /** Default twenty US equities for the full watch monitor. */
@@ -72,7 +73,7 @@ export const useWatchBoardStore = create<WatchBoardStore>()(
     {
       name: "oft-watch-board",
       version: 3,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
       partialize: (s) => ({ symbols: s.symbols }),
       migrate: (persisted) => {

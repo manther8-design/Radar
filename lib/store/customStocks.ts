@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { isValidStockSymbol, normalizeStockSymbol } from "@/lib/config/venues";
 
 interface CustomStocksStore {
@@ -28,7 +29,7 @@ export const useCustomStocks = create<CustomStocksStore>()(
     {
       name: "stockflow-custom-stocks",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
     },
   ),

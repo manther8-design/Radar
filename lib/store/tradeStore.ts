@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import {
   applyPriceToPlan,
   buildTradePlan,
@@ -71,7 +72,7 @@ export const useTradeStore = create<TradeStore>()(
     {
       name: "stockflow-trades",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
       partialize: (s) => ({
         active: s.active,

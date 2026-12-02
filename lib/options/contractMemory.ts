@@ -78,9 +78,30 @@ export class LocalStorageMemory implements MemoryStorage {
     } catch { return []; }
   }
   save(records: MemoryRecord[]): void {
-    try { globalThis.localStorage?.setItem(this.key, JSON.stringify(records)); } catch { /* quota or unavailable */ }
+    const ls = globalThis.localStorage;
+    if (!ls) return;
+    // Stay well under the ~5 MB per-site quota (shared with every other key);
+    // shrink score histories first, then drop the oldest contracts.
+    let list = records;
+    let points = 60;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const json = JSON.stringify(list);
+      if (json.length <= LOCAL_MEMORY_BUDGET_CHARS) {
+        try { ls.setItem(this.key, json); return; } catch { /* quota — shrink further */ }
+      }
+      if (points > 10) {
+        points = Math.floor(points / 2);
+        list = list.map((r) => ({ ...r, scoreHistory: r.scoreHistory.slice(-points) }));
+      } else {
+        list = [...list].sort((a, b) => b.firstDiscoveryAt - a.firstDiscoveryAt).slice(0, Math.floor(list.length / 2));
+      }
+    }
+    try { ls.removeItem(this.key); } catch { /* ignore */ }
   }
 }
+
+/** ~1.5 MB of JSON per memory key. */
+export const LOCAL_MEMORY_BUDGET_CHARS = 1_500_000;
 
 function structuredCloneSafe<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -97,7 +118,7 @@ export interface RetentionPolicy {
 }
 
 export const DEFAULT_RETENTION: RetentionPolicy = {
-  maxRecords: 600, maxAgeMs: 45 * 86_400_000, maxScorePoints: 240, scoreIntervalMs: 30_000, trackingWindowMs: 8 * 3600_000,
+  maxRecords: 400, maxAgeMs: 45 * 86_400_000, maxScorePoints: 60, scoreIntervalMs: 60_000, trackingWindowMs: 8 * 3600_000,
 };
 
 const factorMap = (factors: { name: string; value: number; available: boolean }[]) =>

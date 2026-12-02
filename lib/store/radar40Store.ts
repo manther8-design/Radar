@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { safeLocalStorage } from "@/lib/store/safeStorage";
 import {
   ALERT_STATE_LABELS,
   DEFAULT_WEIGHTS_40,
@@ -269,7 +270,7 @@ export const useRadar40Store = create<Radar40State>()(
     }),
     {
       name: "oft-radar-40-v1",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
     },
   ),
