@@ -150,3 +150,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.6.2
 - Watch board: when the chart timeframe is hourly/daily (no extended-hours bars), the displayed price comes from the latest 1-minute print (incl. pre/post), refreshed every 30 s.
+
+## v3.6.3
+- Fix hydration mismatch on the watch summary (render-time clock moved to client state; fixed number locale).

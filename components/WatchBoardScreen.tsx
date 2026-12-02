@@ -97,7 +97,7 @@ function WatchCard({
           </span>
         </div>
         <div className="watch-card-price-mini">
-          {card.price == null ? "—" : card.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+          {card.price == null ? "—" : card.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}
         </div>
       </header>
 

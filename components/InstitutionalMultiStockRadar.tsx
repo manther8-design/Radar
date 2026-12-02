@@ -169,7 +169,7 @@ export default function InstitutionalMultiStockRadar() {
             {visible.map((r) => (
               <tr key={r.card.symbol}>
                 <td><b>{r.card.symbol}</b><small>{r.card.barCount} شمعة</small></td>
-                <td>{r.card.price == null ? "—" : r.card.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                <td>{r.card.price == null ? "—" : r.card.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td>
                 <td className={`ir-side ${r.side}`}>{r.side === "buy" ? "شراء" : r.side === "sell" ? "بيع" : "محايد"}</td>
                 <td><b>{r.score}</b>/100</td>
                 <td><b>{r.quality}</b>/100</td>

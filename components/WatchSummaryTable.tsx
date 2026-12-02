@@ -79,7 +79,13 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
   }, []);
 
   const heat = React.useMemo(() => underlyingHeat(hunterSnap?.rows ?? [], hunterFlows), [hunterSnap, hunterFlows]);
-  const nowMs = Date.now();
+  // Clock lives in state (0 during SSR) so server and client HTML match.
+  const [nowMs, setNowMs] = React.useState(0);
+  React.useEffect(() => {
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, []);
   const priceInfo: Record<string, { at: number | null; session: string; live: boolean }> = {};
   const rows: Array<{ row: SummaryRow; index: number }> = symbols.map((sym, index) => {
     const found = cards.find((c) => c.symbol === sym) ?? cards[index];
@@ -88,7 +94,7 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
     // Prefer a fresh Alpaca trade price (< 60 s) over the Yahoo poll.
     const lf = flows[sym] ?? hunterFlows[sym] ?? null;
     let live = false;
-    if (lf && lf.lastPrice > 0 && nowMs - lf.timestamp < 60_000) {
+    if (nowMs > 0 && lf && lf.lastPrice > 0 && nowMs - lf.timestamp < 60_000) {
       const ref = card.price && card.changePct != null ? card.price / (1 + card.changePct / 100) : null;
       card = { ...card, price: lf.lastPrice, changePct: ref ? ((lf.lastPrice - ref) / ref) * 100 : card.changePct, priceAt: lf.timestamp };
       live = true;
@@ -199,7 +205,7 @@ function ageText(ms: number): string {
 }
 
 function PriceCell({ price, info, now }: { price: number | null; info?: { at: number | null; session: string; live: boolean }; now: number }) {
-  const age = info?.at ? now - info.at : null;
+  const age = info?.at && now > 0 ? now - info.at : null;
   const stale = age != null && age > 5 * 60_000;
   const tag = info?.session === "pre" ? "قبل" : info?.session === "post" ? "بعد" : null;
   const title = [
