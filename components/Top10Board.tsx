@@ -1,0 +1,143 @@
+"use client";
+/**
+ * Daily Top-10 board: the analyst's ten strongest ideas of the day, each with
+ * its reasoning (thesis, 7 checks, why this contract, risks, plan) and how the
+ * contract has performed since it entered the list.
+ */
+import * as React from "react";
+import { useTopBoardStore } from "@/lib/store/topBoardStore";
+import { changePct, effective, maxGainPct, TOP_N, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
+import type { CheckStatus } from "@/lib/options/analyst";
+
+const ICON: Record<CheckStatus, string> = { pass: "✓", warn: "!", fail: "✗", na: "·" };
+const VERDICT: Record<TopEntry["verdict"], { t: string; c: string }> = {
+  READY: { t: "جاهزة", c: "t10-ready" }, WATCH: { t: "مراقبة", c: "t10-watch" }, AVOID: { t: "تجنّب", c: "t10-avoid" },
+};
+const sign = (x: number | null, d = 0) => (x === null ? "—" : `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`);
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
+
+function Bar({ v }: { v: number }) {
+  return <span className="t10-bar"><i style={{ width: `${Math.max(2, Math.min(100, v))}%` }} className={v >= 70 ? "hi" : v >= 55 ? "mid" : "lo"} /></span>;
+}
+
+function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; open: boolean; onToggle: () => void }) {
+  const ch = changePct(e), mx = maxGainPct(e);
+  const v = VERDICT[e.verdict];
+  const trend = e.conviction - e.convictionAtAdd;
+  return (
+    <div className={`t10-card${open ? " is-open" : ""}`}>
+      <button type="button" className="t10-head" onClick={onToggle}>
+        <span className="t10-rank">{rank}</span>
+        <span className={`t10-sym ${e.right === "call" ? "co-call" : "co-put"}`}>{e.label}</span>
+        <span className={`t10-verdict ${v.c}`}>{v.t}</span>
+        <span className="t10-conv"><Bar v={effective(e)} /><b>{e.conviction}</b>{trend !== 0 ? <small className={trend > 0 ? "co-call" : "co-put"}>{trend > 0 ? "▲" : "▼"}{Math.abs(trend)}</small> : null}</span>
+        <span className="t10-perf" title="أداء العقد منذ دخوله القائمة (منتصف العرض والطلب)">
+          <span className={ch !== null && ch >= 0 ? "co-call" : "co-put"}>{sign(ch)}</span>
+          <small>أعلى {sign(mx)}</small>
+        </span>
+        <span className="t10-time">{hhmm(e.addedAt)}</span>
+      </button>
+      <div className="t10-thesis">{e.thesis}</div>
+      {open ? (
+        <div className="t10-body">
+          <div className="t10-col">
+            <h4>كيف فكّر المحلل</h4>
+            <ul className="t10-checks">
+              {e.checks.map((k) => (
+                <li key={k.key} className={`is-${k.status}`}>
+                  <span className="t10-ic">{ICON[k.status]}</span>
+                  <div><b>{k.title}</b> <small>{k.points}/{k.max}</small><p>{k.note}</p></div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="t10-col">
+            {e.whyThis.length ? (<><h4>لماذا هذا العقد؟</h4><ul className="t10-list">{e.whyThis.map((w, i) => <li key={i}>{w}</li>)}</ul></>) : null}
+            {e.risks.length ? (<><h4>ماذا قد يفشل؟</h4><ul className="t10-list t10-risks">{e.risks.map((w, i) => <li key={i}>{w}</li>)}</ul></>) : null}
+            {e.plan ? (
+              <>
+                <h4>الخطة (تحليل فقط)</h4>
+                <div className="t10-plan">
+                  <span>دخول <b>{e.plan.entryLo}–{e.plan.entryHi}</b></span>
+                  <span>وقف <b>{e.plan.stop}</b></span>
+                  <span>هدف 1 <b>{e.plan.t1}</b> (×2)</span>
+                  <span>هدف 2 <b>{e.plan.t2}</b> (×3)</span>
+                  <span>تعادل السهم <b>{e.plan.breakeven}</b></span>
+                  {e.delta !== null ? <span>دلتا <b>{Math.abs(e.delta).toFixed(2)}</b>{e.iv !== null ? <> · IV <b>{(e.iv * 100).toFixed(0)}%</b></> : null}</span> : null}
+                </div>
+              </>
+            ) : null}
+            <div className="t10-meta">
+              دخل القائمة {hhmm(e.addedAt)} NY بقوة {e.convictionAtAdd} · أعلى قوة {e.peakConviction} · سعر الدخول {e.entryMid ?? "—"} · الآن {e.lastMid ?? "—"}
+              {e.upgradedFrom.length ? <> · رُقّي من {e.upgradedFrom.join("، ")}</> : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function Top10Board({ testMode }: { testMode: boolean }) {
+  const board = useTopBoardStore((s) => s.board);
+  const telegramOn = useTopBoardStore((s) => s.telegramOn);
+  const setTelegram = useTopBoardStore((s) => s.setTelegram);
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [showOut, setShowOut] = React.useState(false);
+  const [showArchive, setShowArchive] = React.useState(false);
+  const entries = board.entries;
+  const avgCh = (() => {
+    const xs = entries.map(changePct).filter((x): x is number => x !== null);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  })();
+
+  return (
+    <div className="t10">
+      <div className="t10-top">
+        <div>
+          <b>🏆 أقوى {TOP_N} فرص اليوم</b> <span className="t10-date">{board.date || "—"}</span>
+          <p className="t10-help">
+            المحلل يفحص كل عقد بسبعة أسئلة (مال جديد؟ شراء أم بيع؟ السهم يؤكد؟ قابل للتداول؟ الحركة واقعية؟ التوقيت؟ المخاطر؟)،
+            ويختار أفضل عقد لكل سهم واتجاه. تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
+          </p>
+        </div>
+        <div className="t10-actions">
+          {avgCh !== null ? <span title="متوسط أداء العقود منذ دخولها">متوسط الأداء <b className={avgCh >= 0 ? "co-call" : "co-put"}>{sign(avgCh, 1)}</b></span> : null}
+          <label><input type="checkbox" checked={telegramOn} onChange={(e) => setTelegram(e.target.checked)} /> Telegram</label>
+        </div>
+      </div>
+      {testMode ? <div className="t10-note">البيانات الحالية TEST (متأخرة/تقديرية) — القائمة تُبنى من البيانات الحية فقط.</div> : null}
+      {entries.length === 0 ? (
+        <div className="t10-empty">لا توجد فرص بقوة {MIN_CONVICTION_TO_ENTER}+ بعد. القائمة تُبنى أثناء جلسة السوق (9:30–16:00 نيويورك) وتُحفظ طوال اليوم.</div>
+      ) : (
+        <div className="t10-list-wrap">
+          {entries.map((e, i) => <EntryCard key={e.id} e={e} rank={i + 1} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />)}
+        </div>
+      )}
+      <div className="t10-foot">
+        <button type="button" onClick={() => setShowOut((x) => !x)}>خرجت من القائمة اليوم ({board.removed.length})</button>
+        <button type="button" onClick={() => setShowArchive((x) => !x)}>الأيام السابقة ({board.archive.length})</button>
+      </div>
+      {showOut ? (
+        <ul className="t10-out">
+          {board.removed.map((r, i) => (
+            <li key={i}><b>{r.entry.label}</b> <small>{hhmm(r.removedAt)}</small> — {r.reason} · أداؤها حتى خروجها {sign(changePct(r.entry))} (أعلى {sign(maxGainPct(r.entry))})</li>
+          ))}
+          {!board.removed.length ? <li>لا شيء بعد.</li> : null}
+        </ul>
+      ) : null}
+      {showArchive ? (
+        <div className="t10-archive">
+          {board.archive.map((d) => (
+            <div key={d.date}>
+              <b>{d.date}</b>
+              <ul>{d.entries.map((e, i) => <li key={i}>{e.label} · قوة {e.convictionAtAdd}→{e.peakConviction} · آخر {sign(changePct(e))} · أعلى {sign(maxGainPct(e))}</li>)}</ul>
+            </div>
+          ))}
+          {!board.archive.length ? <p>لا يوجد أرشيف بعد.</p> : null}
+        </div>
+      ) : null}
+      <p className="t10-disc">تحليل آلي للنشاط فقط — ليس توصية بالشراء أو البيع. العقود الرخيصة قد تخسر كامل قيمتها.</p>
+    </div>
+  );
+}

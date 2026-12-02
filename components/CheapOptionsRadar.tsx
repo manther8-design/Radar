@@ -1,5 +1,6 @@
 "use client";
 
+import { Top10Board } from "@/components/Top10Board";
 import React from "react";
 import { useOptionsHunterStore, type HunterSortKey } from "@/lib/store/optionsHunterStore";
 import type { HunterRow } from "@/lib/options/hunterEngine";
@@ -13,8 +14,9 @@ import { underlyingHeat, WATCHLIST_PRESETS } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
 
-type Tab = "hot" | "early" | "whale" | "accel" | "awakening" | "strikes" | "traps" | "lifecycle" | "alerts" | "memory" | "report";
+type Tab = "top10" | "hot" | "early" | "whale" | "accel" | "awakening" | "strikes" | "traps" | "lifecycle" | "alerts" | "memory" | "report";
 const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "top10", label: "🏆 أقوى 10 اليوم" },
   { id: "hot", label: "🔥 الأسهم الساخنة" }, { id: "early", label: "Top Early" }, { id: "whale", label: "Whale Radar" }, { id: "accel", label: "Acceleration" },
   { id: "awakening", label: "Awakening" }, { id: "strikes", label: "Multi-Strike" }, { id: "traps", label: "Trap Detection" },
   { id: "lifecycle", label: "Lifecycle" }, { id: "alerts", label: "Alerts" }, { id: "memory", label: "Memory" }, { id: "report", label: "تقرير اليوم" },
@@ -50,7 +52,7 @@ function sortValue(r: HunterRow, k: HunterSortKey): number {
 
 export default function CheapOptionsRadar({ overlay = false, onClose }: { overlay?: boolean; onClose?: () => void } = {}) {
   const st = useOptionsHunterStore();
-  const [tab, setTab] = React.useState<Tab>("hot");
+  const [tab, setTab] = React.useState<Tab>("top10");
   const [selected, setSelected] = React.useState<string | null>(null);
   const [fullState, setFull] = React.useState(false);
   const full = overlay || fullState;
@@ -147,7 +149,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         <>
           {st.feedMessage && <p className="cor-warn">{st.feedMessage}</p>}
           <nav className="cor-tabs">{TABS.map((t) => <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>{t.label}{t.id === "alerts" && st.alerts.length ? ` (${st.alerts.length})` : ""}</button>)}</nav>
-          {tab === "hot" ? <HotView onPick={(sym) => { st.setFilters({ symbol: sym }); setTab("early"); }} /> : tab === "strikes" ? <StrikesView /> : tab === "report" ? <ReportView /> : tab === "alerts" ? <AlertsView /> : tab === "memory" ? <MemoryView /> : tab === "lifecycle" ? <LifecycleView rows={rows} onSelect={setSelected} /> : (
+          {tab === "top10" ? <Top10Board testMode={st.testMode} /> : tab === "hot" ? <HotView onPick={(sym) => { st.setFilters({ symbol: sym }); setTab("early"); }} /> : tab === "strikes" ? <StrikesView /> : tab === "report" ? <ReportView /> : tab === "alerts" ? <AlertsView /> : tab === "memory" ? <MemoryView /> : tab === "lifecycle" ? <LifecycleView rows={rows} onSelect={setSelected} /> : (
             <div className="cor-tablewrap">
               <table className="cor-table">
                 <thead><tr>
@@ -166,7 +168,11 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
                         <td>{f(m.bid)}</td><td>{f(m.ask)}</td><td>{f(m.spreadPct, 0)}</td><td>{f(m.dayVolume, 0)}</td><td>{f(m.openInterest, 0)}</td><td>{f(m.volOi)}</td>
                         <td>{m.iv !== null ? f(m.iv * 100, 0) : "—"}</td><td>{f(m.delta)}</td><td>{f(m.gamma, 3)}</td><td>{f(m.theta, 3)}</td>
                         <td>{m.tradeLevel ? w15.trades : "—"}</td><td>{m.tradeLevel ? m.largeTrades15m : "—"}</td>
-                        <td>{m.tradeLevel ? f(w15.buyVolume, 0) : "—"}</td><td>{m.tradeLevel ? f(w15.sellVolume, 0) : "—"}</td><td>{m.tradeLevel ? f(w15.buyVolume - w15.sellVolume, 0) : "—"}</td>
+                        {m.tradeLevel || w15.buyVolume + w15.sellVolume > 0 ? (() => {
+                          const est = m.tradeLevel ? "" : "~";
+                          const tip = m.tradeLevel ? undefined : "تقديري: من موقع آخر سعر بين العرض والطلب في كل لقطة";
+                          return <><td title={tip}>{est}{f(w15.buyVolume, 0)}</td><td title={tip}>{est}{f(w15.sellVolume, 0)}</td><td title={tip} className={w15.buyVolume >= w15.sellVolume ? "co-call" : "co-put"}>{est}{f(w15.buyVolume - w15.sellVolume, 0)}</td></>;
+                        })() : <><td>—</td><td>—</td><td>—</td></>}
                         <td>{money(m.premiumFlow.total15m)}</td><td>{money(m.premiumFlow.perSecond60)}/s</td>
                         <td className={tone(r.whale.score)}>{r.whale.score}</td><td className={tone(r.early.score)}>{r.early.score}</td><td className={tone(r.acceleration.score)}>{r.acceleration.score}</td>
                         <td className={tone(r.quality.score)}>{r.quality.score}</td><td>{r.confirmation.available ? r.confirmation.score : "—"}</td><td className={tone(r.explosion.score)}>{r.explosion.score}</td>

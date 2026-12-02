@@ -116,6 +116,7 @@ function SessionTerminal() {
     void import("@/lib/store/watchBoardStore").then((m) => m.useWatchBoardStore.persist.rehydrate());
     void import("@/lib/store/radar40Store").then((m) => m.useRadar40Store.persist.rehydrate());
     void import("@/lib/store/riskStore").then((m) => m.useRiskStore.persist.rehydrate());
+    void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
   }, []);
 
   useLayoutEffect(() => {

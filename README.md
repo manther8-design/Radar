@@ -159,3 +159,10 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.7.0
 - New options provider: ThetaData (local Theta Terminal v3). Value plan = real-time snapshots (no TEST mode); Standard/Pro add trade-level prints. Preferred automatically over Alpaca indicative. See docs/THETADATA_SETUP.md.
+
+## v3.8.0
+- Analyst engine: 6 questions + risk review per contract → conviction, verdict (READY/WATCH/AVOID), thesis, "why this contract", risks, plan.
+- Daily Top-10 board (new first tab in the options radar): keeps the 10 strongest ideas, replaces the weakest by a margin, tracks performance since entry, removed log, 10-day archive, Telegram on changes.
+- Snapshot plans: estimated buy/sell from print position in the spread (shown with ~).
+- ThetaData: IV and greeks computed locally (Black-Scholes).
+- See docs/TOP10_ANALYST.md.

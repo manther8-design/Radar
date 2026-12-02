@@ -25,6 +25,8 @@ import type { NewsCatalystReport } from "@/lib/engine/v4/newsCatalyst";
 import type { MtfConfluenceReport } from "@/lib/engine/v4/mtfConfluence";
 import { sectorForSymbol, type MarketContextReport } from "@/lib/engine/v4/marketContext";
 import { notify, playChime } from "@/lib/alerts/delivery";
+import { analyzeAll } from "@/lib/options/analyst";
+import { useTopBoardStore } from "@/lib/store/topBoardStore";
 
 export type HunterSortKey = "early" | "whale" | "acceleration" | "explosion" | "quality" | "premiumFlow" | "dataConfidence" | "lowestPremium" | "relativeVolume" | "largeTrades";
 
@@ -353,6 +355,22 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             if (!done) {
               try { localStorage.setItem(reportSentKey(date, isTest), "1"); } catch { /* storage unavailable */ }
               void postJson("/api/notify/telegram", { kind: "report", report: buildDailyReport(mem.all(), date, isTest) }).catch(() => undefined);
+            }
+          }
+          // Daily Top-10: real (non-TEST) data only, during US trading hours (09:30–16:00 NY).
+          if (!isTest && nyMin >= 9 * 60 + 30 && nyMin <= 16 * 60) {
+            const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints });
+            const tb = useTopBoardStore.getState();
+            const events = tb.apply(views, t, nyTradingDate(t));
+            if (events.length && tg.configured && tb.telegramOn) {
+              const entries = useTopBoardStore.getState().board.entries;
+              const top = events.slice(0, 3).map((ev) => ({
+                type: ev.type, label: ev.entry.label, conviction: ev.entry.conviction, verdict: ev.entry.verdict, thesis: ev.entry.thesis,
+                mid: ev.entry.lastMid, entryLo: ev.entry.plan?.entryLo ?? null, entryHi: ev.entry.plan?.entryHi ?? null, stop: ev.entry.plan?.stop ?? null, t1: ev.entry.plan?.t1 ?? null,
+                out: ev.type === "replaced" ? ev.out.label : ev.type === "upgraded" ? ev.from : null,
+                rank: entries.findIndex((e) => e.id === ev.entry.id) + 1 || null,
+              }));
+              void postJson("/api/notify/telegram", { kind: "top10", top }).catch(() => undefined);
             }
           }
           set((st) => ({ snapshot: snap, lastCycleAt: t, alerts: [...newAlerts, ...st.alerts].slice(0, 100), outcomes: summarizeOutcomes(mem.all()) }));

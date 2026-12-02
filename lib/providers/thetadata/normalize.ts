@@ -6,6 +6,7 @@
  */
 import type { OptionChainRow, OptionQuote, OptionRight, OptionTrade } from "@/lib/options/types";
 import { formatOcc, daysToExpiration } from "@/lib/options/occ";
+import { computeGreeks } from "@/lib/options/greeks";
 
 export const THETADATA_PROVIDER_ID = "thetadata";
 
@@ -150,7 +151,7 @@ export function normalizeThetaChain(
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(opts.receivedAt));
   const rows: OptionChainRow[] = [];
-  let hasQuotes = false;
+  let hasQuotes = false, hasGreeks = false;
   for (const { key, q, o, oi } of map.values()) {
     if (opts.type && key.right !== opts.type) continue;
     const dte = daysToExpiration(key.expiration, opts.receivedAt);
@@ -176,17 +177,25 @@ export function normalizeThetaChain(
         if (close !== null && close > 0 && (vol ?? 0) > 0) lastTrade = { price: close, size: 0, timestamp: t! };
       }
     }
+    // Value plan has no greeks: compute IV/greeks from the quote mid (labelled "calc").
+    let greeks: OptionChainRow["greeks"] = { delta: null, gamma: null, theta: null, vega: null };
+    let iv: number | null = null;
+    const S = opts.underlyingPrice ?? null;
+    if (S && quote && quote.bid > 0 && dte > 0.05) {
+      const g = computeGreeks(key.right, (quote.bid + quote.ask) / 2, S, key.strike, dte / 365);
+      if (g) { greeks = { delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega }; iv = g.iv; hasGreeks = true; }
+    }
     rows.push({
       contract: { id, underlying: key.underlying, right: key.right, strike: key.strike, expiration: key.expiration, multiplier: 100 },
       timestamp: Math.max(quote?.timestamp ?? 0, lastTrade?.timestamp ?? 0) || opts.receivedAt,
       dayVolume,
       openInterest: oi ? num(oi.open_interest) : null,
-      impliedVolatility: null,
-      greeks: { delta: null, gamma: null, theta: null, vega: null },
+      impliedVolatility: iv,
+      greeks, greeksSource: iv !== null ? "calc" : undefined,
       lastTrade, quote, underlyingPrice: opts.underlyingPrice ?? null, source: src,
     });
   }
-  return { rows, rejected, hasQuotes, hasGreeks: false };
+  return { rows, rejected, hasQuotes, hasGreeks };
 }
 
 /** Trade history rows (Standard+ plans) → OptionTrade, only after `sinceMs`. */

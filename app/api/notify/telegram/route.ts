@@ -1,6 +1,6 @@
 import { connection, NextRequest, NextResponse } from "next/server";
 import { telegramConfig, sendTelegram, alreadySent, discoverChats } from "@/lib/server/telegram";
-import { formatAlert, formatReport } from "@/lib/notify/telegramFormat";
+import { formatAlert, formatReport, formatTopBoard, type TopBoardMessage } from "@/lib/notify/telegramFormat";
 import { guardRequest } from "@/lib/server/apiGuard";
 import type { OptionsAlert } from "@/lib/options/alertEngine";
 import type { DailyReport } from "@/lib/options/dailyReport";
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   const cfg = telegramConfig();
   if (!cfg.configured) return json({ sent: 0, error: "Telegram not configured (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)" }, 503);
-  let body: { kind?: string; alerts?: unknown[]; report?: DailyReport };
+  let body: { kind?: string; alerts?: unknown[]; report?: DailyReport; top?: TopBoardMessage[] };
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
 
   if (body.kind === "test") {
@@ -58,6 +58,16 @@ export async function POST(req: NextRequest) {
       if (r.ok) sent++; else errors.push(r.error ?? "error");
     }
     return json({ sent, errors });
+  }
+  if (body.kind === "top10" && Array.isArray(body.top)) {
+    let sent = 0;
+    for (const m of body.top.slice(0, 3)) {
+      if (!m || typeof m.label !== "string" || typeof m.conviction !== "number" || typeof m.thesis !== "string") continue;
+      if (alreadySent(`top10|${m.type}|${m.label}|${new Date().toISOString().slice(0, 10)}`)) continue;
+      const r = await sendTelegram(formatTopBoard(m));
+      if (r.ok) sent++;
+    }
+    return json({ sent });
   }
   return json({ error: "Unknown kind" }, 400);
 }

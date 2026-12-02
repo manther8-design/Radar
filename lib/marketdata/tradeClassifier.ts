@@ -7,7 +7,8 @@
  * are exchange-reported aggressor flags.
  */
 export type TradeSide = "buy" | "sell" | "neutral" | "unknown";
-export type ClassificationMethod = "quote" | "tick" | "unknown";
+/** "estimate" = snapshot-level guess (last price vs bid/ask), never mixed with quote-classified stats. */
+export type ClassificationMethod = "quote" | "tick" | "estimate" | "unknown";
 export type QuoteLocation =
   | "above-ask"
   | "at-ask"

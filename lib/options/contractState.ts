@@ -13,6 +13,22 @@ import { RelativeSizeTracker } from "@/lib/marketdata/largeTrades";
 import { daysToExpiration } from "./occ";
 import type { OptionChainRow, OptionContractRef, OptionQuote, OptionTrade } from "./types";
 
+/**
+ * Snapshot-level side guess for a volume delta: where the latest print sits
+ * inside the current bid/ask. Only when that print is new since the previous
+ * snapshot and the quote is usable. Weak by design (confidence 0.4).
+ */
+export function estimateSnapshotSide(row: OptionChainRow, prevTradeAt: number | null): TradeSide {
+  const lt = row.lastTrade, q = row.quote;
+  if (!lt || !q || !(lt.price > 0)) return "unknown";
+  if (prevTradeAt !== null && lt.timestamp <= prevTradeAt) return "unknown";
+  const spread = q.ask - q.bid;
+  if (!(spread > 0) || q.bid < 0) return "unknown";
+  if (lt.price >= q.ask - spread * 0.25) return "buy";
+  if (lt.price <= q.bid + spread * 0.25) return "sell";
+  return "neutral";
+}
+
 export const OPTION_WINDOWS_SEC = [5, 15, 30, 60, 180, 300, 900, 1800, 3600] as const;
 
 export interface OptEvent {
@@ -101,6 +117,7 @@ export class ContractState {
   private quoteHistory: Array<{ t: number; spreadPct: number; mid: number; bid: number; ask: number }> = [];
   latestChain: OptionChainRow | null = null;
   private prevDayVolume: number | null = null;
+  private prevSnapshotTradeAt: number | null = null;
   initialDayVolume: number | null = null;
   private initialOpenMinutes = 0;
   private prices: Array<{ t: number; price: number }> = [];
@@ -212,11 +229,13 @@ export class ContractState {
         const vol = dv - this.prevDayVolume;
         const price = row.lastTrade?.price ?? (row.quote ? (row.quote.bid + row.quote.ask) / 2 : 0);
         if (price > 0) {
-          this.pushEvent({ t, size: vol, price, side: "unknown", method: "unknown", quoteConfidence: 0, large: false, relToMedian: 0, premium: vol * price * this.multiplier, fromTrades: false }, false);
+          const est = estimateSnapshotSide(row, this.prevSnapshotTradeAt);
+          this.pushEvent({ t, size: vol, price, side: est, method: est === "unknown" ? "unknown" : "estimate", quoteConfidence: est === "unknown" ? 0 : 0.4, large: false, relToMedian: 0, premium: vol * price * this.multiplier, fromTrades: false }, false);
           this.stats.snapshotVolumeEvents++;
         }
       }
       this.prevDayVolume = dv;
+      if (row.lastTrade) this.prevSnapshotTradeAt = row.lastTrade.timestamp;
     }
     if (!this.tradeLevel && row.lastTrade && row.lastTrade.price > 0) this.pushPrice(row.lastTrade.timestamp || t, row.lastTrade.price);
     this.latestChain = row;

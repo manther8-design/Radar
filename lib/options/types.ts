@@ -58,6 +58,8 @@ export interface OptionChainRow {
   quote: OptionQuote | null;
   underlyingPrice: number | null;
   source: string;
+  /** "calc" = IV/greeks computed locally from the quote (provider sent none). */
+  greeksSource?: "provider" | "calc";
 }
 
 /** Underlying context passed into the hunter from the equity side. */
