@@ -105,13 +105,14 @@ export function useWatchBoard(): {
 } {
   const symbols = useWatchBoardStore((s) => s.symbols);
   const timeframe = useSessionStore((s) => s.timeframe);
-  const [cards, setCards] = useState<WatchCardState[]>(() => {
-    const cached = typeof sessionStorage !== "undefined" ? readWatchCache(timeframe) : null;
-    if (cached?.length) {
-      return symbols.map((sym) => cached.find((c) => c.symbol === sym) ?? emptyWatchCard(sym));
-    }
-    return symbols.map((sym) => emptyWatchCard(sym));
-  });
+  // Same first render on server and client (hydration); the session cache is applied after mount.
+  const [cards, setCards] = useState<WatchCardState[]>(() => symbols.map((sym) => emptyWatchCard(sym)));
+  useEffect(() => {
+    const cached = readWatchCache(timeframe);
+    if (!cached?.length) return;
+    setCards((prev) => prev.map((c) => (c.status === "ready" ? c : (cached.find((x) => x.symbol === c.symbol && x.status === "ready") ?? c))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
   const notifiedWarmup = useRef<Set<string>>(new Set());

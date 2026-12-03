@@ -169,3 +169,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.8.1
 - Pin number/time formatting locales (en-US/en-GB) everywhere to avoid server/client mismatches on Arabic-locale systems.
+
+## v3.8.2
+- Fix hydration mismatch in the institutional radar: watch-board session cache is now applied after mount (only ready cards).
