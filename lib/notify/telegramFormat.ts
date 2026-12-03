@@ -64,12 +64,19 @@ export function formatReport(r: DailyReport): string {
 
 /** Top-10 board change (added / replaced / upgraded). Input is validated by the route. */
 export interface TopBoardMessage {
-  type: "added" | "replaced" | "upgraded";
+  type: "added" | "replaced" | "upgraded" | "go";
   label: string; conviction: number; verdict: string; thesis: string;
   mid: number | null; entryLo: number | null; entryHi: number | null; stop: number | null; t1: number | null;
   out?: string | null; rank?: number | null;
 }
 export function formatTopBoard(m: TopBoardMessage): string {
+  if (m.type === "go") {
+    const lines = ["🚀 <b>إشارة دخول</b>", `<b>${esc(m.label)}</b> · قوة ${esc(m.conviction)}/100`, esc(m.thesis)];
+    lines.push(`أقصى سعر دخول ${esc(m.entryHi ?? "—")} · وقف ${esc(m.stop ?? "—")} · هدف ${esc(m.t1 ?? "—")}`);
+    if (m.out) lines.push(esc(m.out));
+    lines.push("<i>تحليل فقط — ليس توصية</i>");
+    return lines.join("\n").slice(0, 3900);
+  }
   const head = m.type === "added" ? "🏆 <b>دخلت قائمة أقوى 10</b>" : m.type === "upgraded" ? "⬆️ <b>ترقية في قائمة أقوى 10</b>" : "🔁 <b>استبدال في قائمة أقوى 10</b>";
   const v = m.verdict === "READY" ? "✅ جاهزة" : m.verdict === "WATCH" ? "👀 مراقبة" : "⛔ تجنّب";
   const lines = [head, `<b>${esc(m.label)}</b>${m.rank ? ` · #${esc(m.rank)}` : ""} · قوة ${esc(m.conviction)}/100 · ${v}`, esc(m.thesis)];

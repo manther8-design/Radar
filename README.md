@@ -185,3 +185,7 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 ## v3.8.6
 - Options hunter watchlist editor: symbol chips with ✕, add box (Enter/comma, paste lists), ready lists with Replace / Add, count n/25 and confirmation.
 - Fix: changing the watchlist mid-cycle no longer lets the old cycle refill old symbols; the new list is scanned immediately.
+
+## v3.9.0
+- Entry signal for each Top-10 idea: WAIT / ARMED / GO / MISSED / BLOCKED with an underlying trigger (VWAP reclaim, 15-min / day breakout), 5 confirmations (4 needed), max entry price (no chasing), reward:risk ≥ 1.6, time/earnings blocks and position sizing from a dollar risk per trade. First GO is recorded and sent to Telegram; performance since the signal is tracked.
+- Top-10 budget cap: contracts above $2.00 ($200) never enter.

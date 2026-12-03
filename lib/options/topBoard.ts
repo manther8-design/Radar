@@ -6,11 +6,14 @@
  * Pure logic (no storage) — the store persists the returned state.
  */
 import type { AnalystView, AnalystCheck, AnalystPlan, Verdict } from "./analyst";
+import type { EntrySignal } from "./entrySignal";
 
 export const TOP_N = 10;
 export const MIN_CONVICTION_TO_ENTER = 55;
 export const REPLACE_MARGIN = 5;
 export const MAX_PER_UNDERLYING = 2;
+/** Contracts above this price (per share; ×100 per contract) never enter the board. */
+export const MAX_TOP_PREMIUM = 2;
 
 export interface TopEntry {
   id: string;
@@ -43,6 +46,16 @@ export interface TopEntry {
   buyShareEstimated: boolean;
   /** Earlier contracts of the same idea this entry replaced (upgrades). */
   upgradedFrom: string[];
+  dte: number;
+  bid: number | null;
+  ask: number | null;
+  earningsInDays: number | null;
+  /** Latest entry signal (when to enter / at what price). */
+  signal?: EntrySignal | null;
+  /** First time the entry signal said GO, and the ask then. */
+  goAt?: number | null;
+  goAsk?: number | null;
+  maxMidSinceGo?: number | null;
 }
 
 export interface RemovedEntry { entry: TopEntry; removedAt: number; reason: string; replacedBy: string | null }
@@ -59,6 +72,10 @@ export type BoardEvent =
   | { type: "added"; entry: TopEntry }
   | { type: "replaced"; entry: TopEntry; out: TopEntry }
   | { type: "upgraded"; entry: TopEntry; from: string };
+
+export function gainSinceGoPct(e: Pick<TopEntry, "goAsk" | "lastMid">): number | null {
+  return e.goAsk && e.lastMid !== null ? (e.lastMid / e.goAsk - 1) * 100 : null;
+}
 
 export const emptyBoard = (date: string): TopBoardState => ({ date, entries: [], removed: [], archive: [] });
 
@@ -81,6 +98,7 @@ function fromView(v: AnalystView, now: number): TopEntry {
     peakConviction: v.conviction, lastMid: v.mid, lastUnderlying: v.underlyingPrice, maxMid: v.mid, minMid: v.mid, verdict: v.verdict,
     thesis: v.thesis, checks: v.checks, whyThis: v.whyThis, risks: v.risks, plan: v.plan, delta: v.delta, iv: v.iv,
     buyShare: v.buyShare, buyShareEstimated: v.buyShareEstimated, upgradedFrom: [],
+    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays, signal: null, goAt: null, goAsk: null, maxMidSinceGo: null,
   };
 }
 
@@ -92,6 +110,8 @@ function refresh(e: TopEntry, v: AnalystView, now: number): TopEntry {
     maxMid: mid !== null ? Math.max(e.maxMid ?? mid, mid) : e.maxMid, minMid: mid !== null ? Math.min(e.minMid ?? mid, mid) : e.minMid,
     thesis: v.thesis, checks: v.checks, whyThis: v.whyThis.length ? v.whyThis : e.whyThis, risks: v.risks, plan: e.plan ?? v.plan,
     delta: v.delta, iv: v.iv, buyShare: v.buyShare, buyShareEstimated: v.buyShareEstimated,
+    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays,
+    maxMidSinceGo: e.goAt && mid !== null ? Math.max(e.maxMidSinceGo ?? mid, mid) : e.maxMidSinceGo ?? null,
   };
 }
 
@@ -117,6 +137,7 @@ export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: n
   const bestPerIdea = new Map<string, AnalystView>();
   for (const v of views) {
     if (v.verdict === "AVOID" || v.conviction < MIN_CONVICTION_TO_ENTER || v.mid === null) continue;
+    if ((v.ask ?? v.mid) > MAX_TOP_PREMIUM) continue; // budget cap: ≤ $2.00 (= $200 per contract)
     const k = ideaKey(v);
     const cur = bestPerIdea.get(k);
     if (!cur || v.conviction > cur.conviction) bestPerIdea.set(k, v);

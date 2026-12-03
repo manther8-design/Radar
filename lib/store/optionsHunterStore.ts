@@ -27,6 +27,7 @@ import { sectorForSymbol, type MarketContextReport } from "@/lib/engine/v4/marke
 import { notify, playChime } from "@/lib/alerts/delivery";
 import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
+import { evaluateEntry, tapeFromBars, type EntrySignal } from "@/lib/options/entrySignal";
 
 /** Max underlyings the options hunter scans (each costs one chain request per cycle). */
 export const MAX_HUNTER_SYMBOLS = 25;
@@ -166,6 +167,11 @@ async function postJson(url: string, data: unknown): Promise<{ status: number; b
 }
 
 /** Minutes since midnight New York for `ms`. */
+function sameNyDay(a: number, b: number): boolean {
+  const f = (x: number) => new Date(x).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  return f(a) === f(b);
+}
+
 function nyMinutes(ms: number): number {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hour12: false, weekday: "short" }).formatToParts(new Date(ms));
   const wd = p.find((x) => x.type === "weekday")?.value;
@@ -183,7 +189,7 @@ async function refreshServerFlows(symbols: string[]): Promise<void> {
   } catch { /* flows stay as last known */ }
 }
 
-const yahooCtx = new Map<string, { price: number | null; changePct: number | null; high: number | null; low: number | null; at: number }>();
+const yahooCtx = new Map<string, { price: number | null; changePct: number | null; high: number | null; low: number | null; at: number; bars?: Array<{ t: number; h: number; l: number; c: number; v: number }> }>();
 
 function getEngine(s: OptionsHunterState): OptionsHunterEngine {
   const cfg: Partial<HunterConfig> = { mode: s.mode, premiumMin: s.premiumMin, premiumMax: s.premiumMax, dteMin: s.dteMin, dteMax: s.dteMax };
@@ -214,14 +220,17 @@ async function refreshYahoo(symbol: string): Promise<void> {
   try {
     const { status, body } = await getJson(`/api/yahoo/chart/${encodeURIComponent(symbol)}?interval=5m&range=1d`);
     if (status !== 200) return;
-    const r = (body.chart as { result?: Array<{ meta?: { regularMarketPrice?: number; chartPreviousClose?: number }; indicators?: { quote?: Array<{ high?: (number | null)[]; low?: (number | null)[] }> } }> })?.result?.[0];
+    const r = (body.chart as { result?: Array<{ meta?: { regularMarketPrice?: number; chartPreviousClose?: number }; timestamp?: number[]; indicators?: { quote?: Array<{ high?: (number | null)[]; low?: (number | null)[]; close?: (number | null)[]; volume?: (number | null)[] }> } }> })?.result?.[0];
+    const qq = r?.indicators?.quote?.[0];
+    const bars = (r?.timestamp ?? []).map((ts, i) => ({ t: ts * 1000, h: qq?.high?.[i] ?? NaN, l: qq?.low?.[i] ?? NaN, c: qq?.close?.[i] ?? NaN, v: qq?.volume?.[i] ?? 0 }))
+      .filter((b) => Number.isFinite(b.h) && Number.isFinite(b.l) && Number.isFinite(b.c));
     const price = r?.meta?.regularMarketPrice ?? null;
     const prev = r?.meta?.chartPreviousClose ?? null;
     const highs = (r?.indicators?.quote?.[0]?.high ?? []).slice(0, -1).filter((x): x is number => typeof x === "number");
     const lows = (r?.indicators?.quote?.[0]?.low ?? []).slice(0, -1).filter((x): x is number => typeof x === "number");
     yahooCtx.set(symbol, {
       price, changePct: price && prev ? (price / prev - 1) * 100 : null,
-      high: highs.length ? Math.max(...highs) : null, low: lows.length ? Math.min(...lows) : null, at: Date.now(),
+      high: highs.length ? Math.max(...highs) : null, low: lows.length ? Math.min(...lows) : null, at: Date.now(), bars,
     });
   } catch { /* context stays unknown */ }
 }
@@ -392,6 +401,28 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints });
             const tb = useTopBoardStore.getState();
             const events = tb.apply(views, t, nyTradingDate(t));
+            // Entry signals for the board's ideas (when to enter / at what price).
+            const mkt = get().market;
+            const signals: Record<string, EntrySignal> = {};
+            for (const e of useTopBoardStore.getState().board.entries) {
+              const y = yahooCtx.get(e.underlying);
+              const sf = serverFlows[e.underlying];
+              const liveFlow = sf && Date.now() - sf.timestamp < 120_000 ? sf : null;
+              const tape = y?.bars ? tapeFromBars(y.bars, liveFlow?.lastPrice ?? null, liveFlow ? liveFlow.imbalance300 : null, t, nyMinutes, sameNyDay) : null;
+              signals[e.id] = evaluateEntry({
+                right: e.right, ask: e.ask, bid: e.bid, mid: e.lastMid, entryMid: e.entryMid, plan: e.plan, checks: e.checks, buyShare: e.buyShare,
+                dte: e.dte, earningsInDays: e.earningsInDays ?? null, marketModifier: mkt ? (e.right === "call" ? mkt.callModifier : mkt.putModifier) : null,
+              }, tape, nyMin, useTopBoardStore.getState().riskDollars, t);
+            }
+            const fired = useTopBoardStore.getState().applySignals(signals, t);
+            if (fired.length && tg.configured && tb.telegramOn) {
+              const go = fired.slice(0, 3).map((e) => ({
+                type: "go" as const, label: e.label, conviction: e.conviction, verdict: e.verdict, thesis: e.signal?.headline ?? e.thesis,
+                mid: e.lastMid, entryLo: e.plan?.entryLo ?? null, entryHi: e.signal?.maxEntry ?? null, stop: e.signal?.stop ?? null, t1: e.signal?.target ?? null,
+                out: e.signal ? `${e.signal.contracts} عقد · ${e.signal.cost}$ · مخاطرة ${e.signal.riskDollars}$` : null, rank: null,
+              }));
+              void postJson("/api/notify/telegram", { kind: "top10", top: go }).catch(() => undefined);
+            }
             if (events.length && tg.configured && tb.telegramOn) {
               const entries = useTopBoardStore.getState().board.entries;
               const top = events.slice(0, 3).map((ev) => ({

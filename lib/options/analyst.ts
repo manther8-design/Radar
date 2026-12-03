@@ -44,8 +44,11 @@ export interface AnalystView {
   risks: string[];
   plan: AnalystPlan | null;
   mid: number | null;
+  bid: number | null;
+  ask: number | null;
   premium: number | null;
   underlyingPrice: number | null;
+  earningsInDays: number | null;
   delta: number | null;
   iv: number | null;
   /** Buy share of the last 15 min volume, 0..1 (null = unknown). */
@@ -255,7 +258,7 @@ export function analyzeContract(row: HunterRow, ctx: AnalyzeContext = {}): Analy
   return {
     contractId: c.id, underlying: c.underlying, right, strike: c.strike, expiration: c.expiration, dte: m.dte,
     label: contractLabelAr(c), conviction, verdict, thesis, checks, whyThis: [], risks, plan,
-    mid, premium: m.premium, underlyingPrice: S, delta: m.delta, iv: m.iv,
+    mid, bid: m.bid, ask: m.ask, premium: m.premium, underlyingPrice: S, earningsInDays: eb.daysUntil ?? null, delta: m.delta, iv: m.iv,
     buyShare: bs.share, buyShareEstimated: bs.estimated, clusterStrikes, premium15m: m.premiumFlow.total15m, at: m.now,
   };
 }

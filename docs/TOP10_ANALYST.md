@@ -47,3 +47,38 @@ It is only applied when the print is new since the previous snapshot. Estimated 
 
 ## Locally computed IV / greeks
 Black-Scholes values computed from the quote mid, the underlying price and DTE (r = 4%). A price outside model bounds returns no value instead of a guess. This approximation is accurate enough for choosing a strike. It is less precise for very cheap contracts, where a one-cent tick moves IV a lot.
+
+## Entry signal (v3.9)
+Each Top-10 idea gets a state:
+- **WAIT**: the trigger hasn't been reached.
+- **ARMED**: within 0.35% of the trigger, or crossed it but something is missing.
+- **GO**: all of these at once:
+  - the trigger has been crossed
+  - 4 of 5 confirmations, or all but one of the known ones when data is missing (minimum 3)
+  - reward:risk of 1.6 or more at the ask
+- **MISSED**: the contract ask is above the max entry price (1.25× the mid when it joined the board, or the plan's entryHi if higher). Don't chase.
+- **BLOCKED**: one of these times:
+  - before 09:40 NY
+  - after 15:30 for contracts with DTE < 2
+  - after the close
+  - the day before earnings
+
+Triggers are levels on the underlying, built from Yahoo 5-minute regular-session bars, with the live Alpaca price when available:
+- **Call below VWAP**: reclaim VWAP.
+- **Call above VWAP**: break the 15-minute high (or the day high if it is within 0.4%).
+- **Puts**: the mirror image.
+
+Invalidation: VWAP or the opposite side of the 15-minute range.
+
+Confirmations:
+- new money on the contract
+- buy-side execution (≥ 55%)
+- live stock flow imbalance in the trade's direction (±0.1)
+- right side of VWAP
+- market regime not against the trade
+
+Contract stop: 50% of the entry mid (60% when DTE < 7). Target: 2×. Position size = dollar risk ÷ ((ask − stop) × 100), with the dollar risk set on the page.
+
+The first GO is recorded (time and ask) and sent to Telegram. The board then tracks the performance since that signal.
+
+Budget cap: ideas whose ask is above **$2.00** ($200 per contract) never enter the Top-10.

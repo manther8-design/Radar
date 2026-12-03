@@ -1892,7 +1892,7 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .t10-list-wrap{display:flex;flex-direction:column;gap:6px}
 .t10-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.02)}
 .t10-card.is-open{border-color:rgba(240,185,11,.35)}
-.t10-head{all:unset;cursor:pointer;display:grid;grid-template-columns:28px minmax(170px,1.3fr) 70px minmax(150px,1fr) 110px 52px;gap:10px;align-items:center;padding:8px 12px;width:100%;box-sizing:border-box}
+.t10-head{all:unset;cursor:pointer;display:grid;grid-template-columns:28px minmax(170px,1.3fr) 70px 82px minmax(130px,1fr) 110px 52px;gap:10px;align-items:center;padding:8px 12px;width:100%;box-sizing:border-box}
 .t10-rank{font-weight:700;color:#f0b90b;text-align:center}
 .t10-sym{font-weight:700;direction:ltr;text-align:right}
 .t10-verdict{font-size:11px;padding:2px 8px;border-radius:999px;text-align:center}
@@ -1948,3 +1948,18 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .hwl-msg{font-size:12px;color:#35d49a}
 .hwl-msg.is-bad{color:#f6465d}
 .hwl-preview{font-size:11px;color:var(--text-muted,#8a8f98);direction:ltr;text-align:right}
+
+/* v3.9 entry signal */
+.t10-sig{font-size:11px;padding:2px 8px;border-radius:999px;text-align:center;font-weight:700}
+.t10-s-wait{background:rgba(255,255,255,.06);color:#a3a8b0}
+.t10-s-armed{background:rgba(240,185,11,.16);color:#f0b90b}
+.t10-s-go{background:rgba(53,212,154,.22);color:#35d49a}
+.t10-s-missed{background:rgba(138,143,152,.15);color:#8a8f98}
+.t10-s-blocked{background:rgba(246,70,93,.12);color:#f3a3ad}
+.t10-sigline{margin:0 12px 8px;padding:5px 10px;border-radius:6px;font-size:12px;background:rgba(255,255,255,.03)}
+.t10-sigline.t10-s-go{background:rgba(53,212,154,.12)}
+.t10-sigline small{color:var(--text-muted,#8a8f98)}
+.t10-conf{margin-top:8px}
+.t10-note-s{margin:4px 0 0;font-size:11px;color:#f0b90b}
+.t10-risk{width:70px;margin-inline-start:4px}
+@media (max-width:900px){.t10-head{grid-template-columns:24px 1fr 60px 64px 90px}}

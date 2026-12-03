@@ -6,12 +6,17 @@
  */
 import * as React from "react";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
-import { changePct, effective, maxGainPct, TOP_N, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
+import { changePct, effective, maxGainPct, gainSinceGoPct, TOP_N, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, MAX_TOP_PREMIUM, type TopEntry } from "@/lib/options/topBoard";
+import type { EntryState } from "@/lib/options/entrySignal";
 import type { CheckStatus } from "@/lib/options/analyst";
 
 const ICON: Record<CheckStatus, string> = { pass: "✓", warn: "!", fail: "✗", na: "·" };
 const VERDICT: Record<TopEntry["verdict"], { t: string; c: string }> = {
   READY: { t: "جاهزة", c: "t10-ready" }, WATCH: { t: "مراقبة", c: "t10-watch" }, AVOID: { t: "تجنّب", c: "t10-avoid" },
+};
+const SIG: Record<EntryState, { t: string; c: string }> = {
+  WAIT: { t: "انتظر", c: "t10-s-wait" }, ARMED: { t: "قريبة", c: "t10-s-armed" }, GO: { t: "ادخل", c: "t10-s-go" },
+  MISSED: { t: "فاتت", c: "t10-s-missed" }, BLOCKED: { t: "ممنوع الآن", c: "t10-s-blocked" },
 };
 const sign = (x: number | null, d = 0) => (x === null ? "—" : `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`);
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
@@ -30,6 +35,7 @@ function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; ope
         <span className="t10-rank">{rank}</span>
         <span className={`t10-sym ${e.right === "call" ? "co-call" : "co-put"}`}>{e.label}</span>
         <span className={`t10-verdict ${v.c}`}>{v.t}</span>
+        <span className={`t10-sig ${e.signal ? SIG[e.signal.state].c : "t10-s-wait"}`} title={e.signal?.headline}>{e.signal ? SIG[e.signal.state].t : "…"}</span>
         <span className="t10-conv"><Bar v={effective(e)} /><b>{e.conviction}</b>{trend !== 0 ? <small className={trend > 0 ? "co-call" : "co-put"}>{trend > 0 ? "▲" : "▼"}{Math.abs(trend)}</small> : null}</span>
         <span className="t10-perf" title="أداء العقد منذ دخوله القائمة (منتصف العرض والطلب)">
           <span className={ch !== null && ch >= 0 ? "co-call" : "co-put"}>{sign(ch)}</span>
@@ -38,6 +44,7 @@ function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; ope
         <span className="t10-time">{hhmm(e.addedAt)}</span>
       </button>
       <div className="t10-thesis">{e.thesis}</div>
+      {e.signal ? <div className={`t10-sigline ${SIG[e.signal.state].c}`}>{e.signal.state === "GO" ? "🚀 " : ""}{e.signal.headline}{e.goAt ? <small> · أول إشارة {hhmm(e.goAt)} عند {e.goAsk ?? "—"} → الآن {sign(gainSinceGoPct(e))}</small> : null}</div> : null}
       {open ? (
         <div className="t10-body">
           <div className="t10-col">
@@ -52,6 +59,26 @@ function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; ope
             </ul>
           </div>
           <div className="t10-col">
+            {e.signal ? (
+              <>
+                <h4>إشارة الدخول</h4>
+                <div className="t10-plan">
+                  {e.signal.trigger ? <span>المستوى <b>{e.signal.trigger.text} {e.signal.trigger.level}</b>{e.signal.distancePct !== null ? ` (${e.signal.distancePct > 0 ? "باقي " + e.signal.distancePct.toFixed(2) + "%" : "تم"})` : ""}</span> : null}
+                  {e.signal.invalidation ? <span>الإلغاء <b>{e.signal.invalidation.level}</b></span> : null}
+                  {e.signal.maxEntry !== null ? <span>أقصى سعر للعقد <b>{e.signal.maxEntry}</b></span> : null}
+                  {e.signal.stop !== null ? <span>وقف العقد <b>{e.signal.stop}</b></span> : null}
+                  {e.signal.target !== null ? <span>هدف <b>{e.signal.target}</b></span> : null}
+                  {e.signal.rr !== null ? <span>عائد/مخاطرة <b>{e.signal.rr}</b></span> : null}
+                  <span>الحجم <b>{e.signal.contracts} عقد</b> · {e.signal.cost}$ (مخاطرة {e.signal.riskDollars}$)</span>
+                </div>
+                <ul className="t10-checks t10-conf">
+                  {e.signal.confirmations.map((c) => (
+                    <li key={c.key} className={c.ok === true ? "is-pass" : c.ok === false ? "is-fail" : "is-na"}><span className="t10-ic">{c.ok === true ? "✓" : c.ok === false ? "✗" : "·"}</span><div>{c.label}</div></li>
+                  ))}
+                </ul>
+                {e.signal.notes.map((n, i) => <p key={i} className="t10-note-s">{n}</p>)}
+              </>
+            ) : null}
             {e.whyThis.length ? (<><h4>لماذا هذا العقد؟</h4><ul className="t10-list">{e.whyThis.map((w, i) => <li key={i}>{w}</li>)}</ul></>) : null}
             {e.risks.length ? (<><h4>ماذا قد يفشل؟</h4><ul className="t10-list t10-risks">{e.risks.map((w, i) => <li key={i}>{w}</li>)}</ul></>) : null}
             {e.plan ? (
@@ -82,6 +109,8 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
   const board = useTopBoardStore((s) => s.board);
   const telegramOn = useTopBoardStore((s) => s.telegramOn);
   const setTelegram = useTopBoardStore((s) => s.setTelegram);
+  const riskDollars = useTopBoardStore((s) => s.riskDollars);
+  const setRiskDollars = useTopBoardStore((s) => s.setRiskDollars);
   const [open, setOpen] = React.useState<string | null>(null);
   const [showOut, setShowOut] = React.useState(false);
   const [showArchive, setShowArchive] = React.useState(false);
@@ -98,11 +127,13 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
           <b>🏆 أقوى {TOP_N} فرص اليوم</b> <span className="t10-date">{board.date || "—"}</span>
           <p className="t10-help">
             المحلل يفحص كل عقد بسبعة أسئلة (مال جديد؟ شراء أم بيع؟ السهم يؤكد؟ قابل للتداول؟ الحركة واقعية؟ التوقيت؟ المخاطر؟)،
-            ويختار أفضل عقد لكل سهم واتجاه. تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
+            ويختار أفضل عقد لكل سهم واتجاه بسعر لا يزيد عن ${MAX_TOP_PREMIUM} ({MAX_TOP_PREMIUM * 100}$ للعقد). تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
+            «ادخل» تظهر فقط عندما يكسر السهم مستوى الدخول مع 4 من 5 تأكيدات وعائد/مخاطرة 1.6+.
           </p>
         </div>
         <div className="t10-actions">
           {avgCh !== null ? <span title="متوسط أداء العقود منذ دخولها">متوسط الأداء <b className={avgCh >= 0 ? "co-call" : "co-put"}>{sign(avgCh, 1)}</b></span> : null}
+          <label title="المبلغ الذي تقبل خسارته في الصفقة الواحدة — يُحسب منه عدد العقود">مخاطرة الصفقة $<input className="t10-risk" type="number" min={10} step={10} value={riskDollars} onChange={(e) => setRiskDollars(Number(e.target.value))} /></label>
           <label><input type="checkbox" checked={telegramOn} onChange={(e) => setTelegram(e.target.checked)} /> Telegram</label>
         </div>
       </div>
