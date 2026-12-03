@@ -23,7 +23,8 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ];
 const SORTS: Array<{ id: HunterSortKey; label: string }> = [
   { id: "early", label: "Early Score" }, { id: "whale", label: "Whale Score" }, { id: "acceleration", label: "Acceleration" },
-  { id: "explosion", label: "Explosion" }, { id: "quality", label: "Contract Quality" }, { id: "premiumFlow", label: "Premium Flow" },
+  { id: "explosion", label: "Explosion" }, { id: "quality", label: "الجودة (Quality)" }, { id: "volume", label: "الحجم (Volume)" },
+  { id: "openInterest", label: "الاهتمام المفتوح (OI)" }, { id: "volOi", label: "Vol/OI" }, { id: "premiumFlow", label: "Premium Flow" },
   { id: "dataConfidence", label: "Data Confidence" }, { id: "lowestPremium", label: "Lowest Premium" },
   { id: "relativeVolume", label: "Relative Volume" }, { id: "largeTrades", label: "Large Trades" },
 ];
@@ -47,7 +48,16 @@ function sortValue(r: HunterRow, k: HunterSortKey): number {
     case "lowestPremium": return -(r.metrics.premium ?? 1e9);
     case "relativeVolume": return r.metrics.volumeRatio5m;
     case "largeTrades": return r.metrics.largeTrades15m;
+    case "volume": return r.metrics.dayVolume ?? -1;
+    case "openInterest": return r.metrics.openInterest ?? -1;
+    case "volOi": return r.metrics.volOi ?? -1;
+    default: return r.early.score;
   }
+}
+
+/** Clickable column header: sorts the table from highest to lowest. */
+function SortTh({ k, cur, set, children }: { k: HunterSortKey; cur: HunterSortKey; set: (k: HunterSortKey) => void; children: React.ReactNode }) {
+  return <th className={`co-sortable${cur === k ? " is-sorted" : ""}`} onClick={() => set(k)} title="ترتيب من الأعلى">{children}{cur === k ? " ▼" : ""}</th>;
 }
 
 export default function CheapOptionsRadar({ overlay = false, onClose }: { overlay?: boolean; onClose?: () => void } = {}) {
@@ -154,8 +164,8 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
               <table className="cor-table">
                 <thead><tr>
                   <th>Symbol</th><th>Und</th><th>Chg%</th><th>Type</th><th>Strike</th><th>Exp</th><th>DTE</th><th>Premium</th><th>Bid</th><th>Ask</th><th>Spread%</th>
-                  <th>Volume</th><th>OI</th><th>Vol/OI</th><th>IV</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Trades</th><th>Large</th><th>Buy</th><th>Sell</th><th>Net</th>
-                  <th>Prem Flow</th><th>Prem Vel</th><th>Whale</th><th>Early</th><th>Accel</th><th>Quality</th><th>Und.</th><th>Explosion</th><th>Trap</th><th>Data</th><th>State</th>
+                  <SortTh k="volume" cur={st.sortKey} set={st.setSort}>Volume</SortTh><SortTh k="openInterest" cur={st.sortKey} set={st.setSort}>OI</SortTh><SortTh k="volOi" cur={st.sortKey} set={st.setSort}>Vol/OI</SortTh><th>IV</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Trades</th><th>Large</th><th>Buy</th><th>Sell</th><th>Net</th>
+                  <SortTh k="premiumFlow" cur={st.sortKey} set={st.setSort}>Prem Flow</SortTh><th>Prem Vel</th><SortTh k="whale" cur={st.sortKey} set={st.setSort}>Whale</SortTh><SortTh k="early" cur={st.sortKey} set={st.setSort}>Early</SortTh><SortTh k="acceleration" cur={st.sortKey} set={st.setSort}>Accel</SortTh><SortTh k="quality" cur={st.sortKey} set={st.setSort}>Quality</SortTh><th>Und.</th><th>Explosion</th><th>Trap</th><th>Data</th><th>State</th>
                 </tr></thead>
                 <tbody>
                   {rows.slice(0, 150).map((r) => {

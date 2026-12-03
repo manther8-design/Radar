@@ -1929,3 +1929,7 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .t10-archive{display:flex;flex-direction:column;gap:8px;font-size:12px}
 .t10-disc{font-size:11px;color:var(--text-muted,#8a8f98);margin:4px 0 0}
 @media (max-width:900px){.t10-head{grid-template-columns:24px 1fr 60px 90px}.t10-conv,.t10-time{display:none}.t10-body{grid-template-columns:1fr}}
+
+.co-sortable{cursor:pointer;user-select:none}
+.co-sortable:hover{color:#f0b90b}
+.co-sortable.is-sorted{color:#f0b90b}

@@ -28,7 +28,7 @@ import { notify, playChime } from "@/lib/alerts/delivery";
 import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 
-export type HunterSortKey = "early" | "whale" | "acceleration" | "explosion" | "quality" | "premiumFlow" | "dataConfidence" | "lowestPremium" | "relativeVolume" | "largeTrades";
+export type HunterSortKey = "early" | "whale" | "acceleration" | "explosion" | "quality" | "premiumFlow" | "dataConfidence" | "lowestPremium" | "relativeVolume" | "largeTrades" | "volume" | "openInterest" | "volOi" | "conviction";
 
 export interface HunterFilters {
   symbol: string;

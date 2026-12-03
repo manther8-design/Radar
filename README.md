@@ -178,3 +178,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.8.4
 - ThetaData: quote and OHLC snapshots are independent — one failing (e.g. no OHLC bar before the open) no longer fails the chain. Test with the real v3 payload shape.
+
+## v3.8.5
+- Options radar: sort by Volume, OI and Vol/OI (plus Arabic labels); click column headers (Volume, OI, Vol/OI, Prem Flow, Whale, Early, Accel, Quality) to sort high→low.
