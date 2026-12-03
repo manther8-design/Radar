@@ -175,3 +175,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.8.3
 - Options provider errors: readable ThetaData 503 message (with terminal detail) and exponential back-off (5s→120s) instead of retrying every symbol every cycle.
+
+## v3.8.4
+- ThetaData: quote and OHLC snapshots are independent — one failing (e.g. no OHLC bar before the open) no longer fails the chain. Test with the real v3 payload shape.

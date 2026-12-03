@@ -57,10 +57,15 @@ export async function fetchThetaChain(underlying: string, opts: { dteMin: number
   const base = { symbol: underlying, expiration: "*", max_dte: String(Math.ceil(opts.dteMax) + 1) };
   if (opts.type) Object.assign(base, { right: opts.type });
   const now = Date.now();
-  const [quotes, ohlc] = await Promise.all([
+  // One failing endpoint (e.g. no OHLC bar yet before the open) must not hide the other.
+  const [qr, or] = await Promise.allSettled([
     thetaGet("/option/snapshot/quote", base),
     thetaGet("/option/snapshot/ohlc", base),
   ]);
+  if (qr.status === "rejected" && or.status === "rejected") throw qr.reason;
+  const quotes = qr.status === "fulfilled" ? qr.value : [];
+  const ohlc = or.status === "fulfilled" ? or.value : [];
+  const partial = qr.status === "rejected" ? "quotes" : or.status === "rejected" ? "ohlc" : null;
   let openInterest: ThetaRow[] = [];
   let oiAvailable = true;
   const ck = `${underlying}|${base.max_dte}|${opts.type ?? ""}`;
@@ -87,7 +92,7 @@ export async function fetchThetaChain(underlying: string, opts: { dteMin: number
     } catch { /* stays null */ }
   }
   const norm = normalizeThetaChain({ underlying, quotes, ohlc, openInterest }, { receivedAt: Date.now(), dteMin: opts.dteMin, dteMax: opts.dteMax, type: opts.type, underlyingPrice });
-  return { ...norm, oiAvailable };
+  return { ...norm, oiAvailable, partial };
 }
 
 /** Trade prints for one contract since `sinceMs` (Standard/Pro plans only). */

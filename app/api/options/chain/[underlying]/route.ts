@@ -69,7 +69,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
         provider: THETADATA_PROVIDER_ID, feed: plan, testMode: false, underlying, fetchedAt: Date.now(), latencyMs: Date.now() - t0,
         mode: "live", hasQuotes: c.hasQuotes, hasTrades: false, hasGreeks: c.hasGreeks, greeksSource: "calc",
         rows: priceFilter(c.rows), total: c.rows.length, rejected: c.rejected, truncated: false,
-        message: [plan === "value" ? "ThetaData Value: real-time snapshots (volume deltas), no trade-level prints" : null, c.oiAvailable ? null : "Open interest unavailable"].filter(Boolean).join(" · ") || undefined,
+        message: [plan === "value" ? "ThetaData Value: real-time snapshots (volume deltas), no trade-level prints" : null, c.oiAvailable ? null : "Open interest unavailable", c.partial === "ohlc" ? "Volume (OHLC) unavailable right now" : c.partial === "quotes" ? "Quotes unavailable right now" : null].filter(Boolean).join(" · ") || undefined,
       });
     } catch (e) {
       const pe = e instanceof ProviderError ? e : new ProviderError("Unexpected provider error", "upstream", 502);

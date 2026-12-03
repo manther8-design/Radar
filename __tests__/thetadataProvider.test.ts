@@ -63,3 +63,19 @@ describe("ThetaData provider", () => {
     expect(t[0]).toMatchObject({ price: 0.45, size: 900, source: "thetadata" });
   });
 });
+
+describe("ThetaData real v3 response shape", () => {
+  it("parses the terminal's {response:[{contract,data}]} quote payload", () => {
+    const body = JSON.stringify({ response: [
+      { contract: { strike: 610.0, right: "PUT", expiration: "2027-12-17", symbol: "AAPL" }, data: [{ ask_size: 30, bid_size: 61, ask_exchange: 7, ask_condition: 50, bid_exchange: 31, ask: 260.5, bid: 257.3, bid_condition: 50, timestamp: "2026-12-02T15:59:59.652" }] },
+      { contract: { strike: 205.0, right: "CALL", expiration: "2027-12-17", symbol: "AAPL" }, data: [{ ask_size: 282, bid_size: 287, ask: 159.5, bid: 156.45, timestamp: "2026-12-02T15:59:59.631" }] },
+    ] });
+    const rows = flattenThetaResponse(body);
+    expect(rows).toHaveLength(2);
+    const r = normalizeThetaChain({ underlying: "AAPL", quotes: rows, ohlc: [] }, { receivedAt: Date.UTC(2026, 11, 2, 21, 30), dteMin: 0, dteMax: 800 });
+    const put = r.rows.find((x) => x.contract.right === "put")!;
+    expect(put.contract.id).toBe("O:AAPL271217P00610000");
+    expect(put.quote).toMatchObject({ bid: 257.3, ask: 260.5, bidSize: 61, askSize: 30 });
+    expect(put.quote!.timestamp).toBe(Date.UTC(2026, 11, 2, 20, 59, 59, 652));
+  });
+});
