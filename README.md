@@ -181,3 +181,7 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v3.8.5
 - Options radar: sort by Volume, OI and Vol/OI (plus Arabic labels); click column headers (Volume, OI, Vol/OI, Prem Flow, Whale, Early, Accel, Quality) to sort high→low.
+
+## v3.8.6
+- Options hunter watchlist editor: symbol chips with ✕, add box (Enter/comma, paste lists), ready lists with Replace / Add, count n/25 and confirmation.
+- Fix: changing the watchlist mid-cycle no longer lets the old cycle refill old symbols; the new list is scanned immediately.

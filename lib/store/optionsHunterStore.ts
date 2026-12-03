@@ -28,6 +28,9 @@ import { notify, playChime } from "@/lib/alerts/delivery";
 import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 
+/** Max underlyings the options hunter scans (each costs one chain request per cycle). */
+export const MAX_HUNTER_SYMBOLS = 25;
+
 export type HunterSortKey = "early" | "whale" | "acceleration" | "explosion" | "quality" | "premiumFlow" | "dataConfidence" | "lowestPremium" | "relativeVolume" | "largeTrades" | "volume" | "openInterest" | "volOi" | "conviction";
 
 export interface HunterFilters {
@@ -97,6 +100,9 @@ let memoryIsTest: boolean | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Consecutive cycles where the options provider was down (exponential back-off). */
 let errorStreak = 0;
+/** Bumped on every watchlist change; a cycle that started on an older list stops ingesting. */
+let watchGen = 0;
+let cycleBusy = false;
 let lastChainAt = 0;
 let lastMarketAt = 0;
 let lastTradeSince = new Map<string, number>();
@@ -254,6 +260,12 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       const cycle = async () => {
         const s = get();
         if (!s.running) return;
+        if (cycleBusy) { schedule(500); return; }
+        cycleBusy = true;
+        const gen = watchGen;
+        try { await cycleInner(s, gen); } finally { cycleBusy = false; }
+      };
+      const cycleInner = async (s: OptionsHunterState, gen: number) => {
         const eng = getEngine(s);
         const now = Date.now();
         try {
@@ -268,6 +280,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             set({ underlyingFlows: { ...serverFlows } });
             let hasTrades = false, hasQuotes = false, hasGreeks = false, latency: number | null = null, testMode = false, provider: string | null = null;
             for (const u of s.watchlist) {
+              if (gen !== watchGen) { schedule(100); return; } // watchlist changed mid-cycle: restart with the new list
               const q = new URLSearchParams({ dteMin: String(s.dteMin), dteMax: String(s.dteMax), pmin: String(s.premiumMin), pmax: String(s.premiumMax) });
               const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
               if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
@@ -440,9 +453,15 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           set({ running: false, feedState: "idle" });
         },
         setWatchlist: (symbols) => {
-          const clean = [...new Set(symbols.map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,9}$/.test(x)))].slice(0, 25);
+          const clean = [...new Set(symbols.map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,9}$/.test(x)))].slice(0, MAX_HUNTER_SYMBOLS);
+          if (!clean.length) return;
+          const prev = get().watchlist;
+          if (clean.length === prev.length && clean.every((x, i) => x === prev[i])) return;
+          watchGen++;
           engine?.reset(); lastTradeSince = new Map(); lastChainAt = 0;
-          set({ watchlist: clean });
+          set({ watchlist: clean, snapshot: null });
+          // Scan the new list right away instead of waiting for the next cycle.
+          if (get().running) schedule(50);
         },
         setMode: (mode) => { set({ mode }); if (engine) getEngine(get()); },
         setRange: (r) => { set(r); engine?.reset(); lastChainAt = 0; },

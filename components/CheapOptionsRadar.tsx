@@ -1,6 +1,7 @@
 "use client";
 
 import { Top10Board } from "@/components/Top10Board";
+import { HunterWatchlistEditor } from "@/components/HunterWatchlistEditor";
 import React from "react";
 import { useOptionsHunterStore, type HunterSortKey } from "@/lib/store/optionsHunterStore";
 import type { HunterRow } from "@/lib/options/hunterEngine";
@@ -10,7 +11,7 @@ import { whaleLabel, explosionLabel } from "@/lib/options/scoring";
 import { contractLabel } from "@/lib/options/occ";
 import { unlockAudio } from "@/lib/alerts/delivery";
 import { nyTradingDate, reportToCsv, type DailyReport } from "@/lib/options/dailyReport";
-import { underlyingHeat, WATCHLIST_PRESETS } from "@/lib/options/heat";
+import { underlyingHeat } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
 
@@ -66,10 +67,8 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
   const [selected, setSelected] = React.useState<string | null>(null);
   const [fullState, setFull] = React.useState(false);
   const full = overlay || fullState;
-  const [watchText, setWatchText] = React.useState("");
   React.useEffect(() => { void useOptionsHunterStore.persist.rehydrate(); void useRiskStore.persist.rehydrate(); void useOptionsHunterStore.getState().checkTelegram(); }, []);
   const [tgMsg, setTgMsg] = React.useState<string | null>(null);
-  React.useEffect(() => { setWatchText(st.watchlist.join(", ")); }, [st.watchlist]);
 
   const snap = st.snapshot;
   const fl = st.filters;
@@ -120,6 +119,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         </div>
       </header>
 
+      <HunterWatchlistEditor />
       <div className="cor-config">
         <label>الوضع<select value={st.mode} onChange={(e) => st.setMode(e.target.value as SensitivityMode)}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
         <label>نطاق السعر<select value={st.premiumMin === 0.1 && st.premiumMax === 0.3 ? "default" : PRICE_BUCKETS.find((b) => b.min === st.premiumMin)?.id ?? "default"} onChange={(e) => { const b = PRICE_BUCKETS.find((x) => x.id === e.target.value); st.setRange(b ? { premiumMin: b.min, premiumMax: Number.isFinite(b.max) ? b.max : 50 } : { premiumMin: 0.1, premiumMax: 0.3 }); }}>
@@ -128,11 +128,6 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         </select></label>
         <label>DTE من<input type="number" min={0} max={365} value={st.dteMin} onChange={(e) => st.setRange({ dteMin: Number(e.target.value) })} /></label>
         <label>إلى<input type="number" min={1} max={730} value={st.dteMax} onChange={(e) => st.setRange({ dteMax: Number(e.target.value) })} /></label>
-        <label>قوائم جاهزة<select value="" onChange={(e) => { const p = WATCHLIST_PRESETS[e.target.value]; if (p) st.setWatchlist(p.symbols); }}>
-          <option value="">— اختر —</option>
-          {Object.entries(WATCHLIST_PRESETS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
-        </select></label>
-        <label className="cor-watch">قائمة المراقبة<input value={watchText} onChange={(e) => setWatchText(e.target.value)} onBlur={() => st.setWatchlist(watchText.split(/[\s,]+/))} placeholder="SPY, QQQ, NVDA" /></label>
         <label>ترتيب<select value={st.sortKey} onChange={(e) => st.setSort(e.target.value as HunterSortKey)}>{SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       {tgMsg && <p className="cor-warn" onClick={() => setTgMsg(null)}>{tgMsg}</p>}
