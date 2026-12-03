@@ -95,6 +95,8 @@ const alertsEngine = new OptionsAlertEngine();
 let memory: ContractMemory | null = null;
 let memoryIsTest: boolean | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** Consecutive cycles where the options provider was down (exponential back-off). */
+let errorStreak = 0;
 let lastChainAt = 0;
 let lastMarketAt = 0;
 let lastTradeSince = new Map<string, number>();
@@ -260,7 +262,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           const chainEvery = Math.max(CHAIN_INTERVAL_MS, s.watchlist.length * (get().testMode ? 5_000 : 2_000));
           if (now - lastChainAt >= chainEvery) {
             lastChainAt = now;
-            let anyLive = false, anyDelayed = false, noData = false, errorMsg: string | null = null;
+            let anyLive = false, anyDelayed = false, noData = false, providerDown = false, errorMsg: string | null = null;
             await refreshServerFlows(s.watchlist);
             await refreshMarketContext();
             set({ underlyingFlows: { ...serverFlows } });
@@ -269,7 +271,13 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               const q = new URLSearchParams({ dteMin: String(s.dteMin), dteMax: String(s.dteMax), pmin: String(s.premiumMin), pmax: String(s.premiumMax) });
               const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
               if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
-              if (status !== 200) { errorMsg = String(body.message ?? `HTTP ${status}`); continue; }
+              if (status !== 200) {
+                errorMsg = String(body.message ?? `HTTP ${status}`);
+                if (typeof body.provider === "string") provider = body.provider;
+                // Provider down/unreachable: the other symbols would fail the same way.
+                if (status === 502 || status === 504 || body.kind === "upstream" || body.kind === "timeout") { providerDown = true; break; }
+                continue;
+              }
               const rows = (body.rows as OptionChainRow[]) ?? [];
               if (body.mode === "delayed") anyDelayed = true; else if (rows.length) anyLive = true;
               hasTrades ||= body.hasTrades === true; hasQuotes ||= body.hasQuotes === true; hasGreeks ||= body.hasGreeks === true;
@@ -281,6 +289,15 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               eng.setUnderlying(underlyingContext(u, rows.find((r) => r.underlyingPrice)?.underlyingPrice ?? null));
               eng.ingestChain(rows, Date.now());
             }
+            if (providerDown) {
+              errorStreak = Math.min(errorStreak + 1, 6);
+              const wait = Math.min(120_000, 5_000 * 2 ** (errorStreak - 1));
+              eng.setFeedStatus({ provider: provider ?? "unknown", mode: "none", connected: false, tradeLevel: false, quotes: false, greeks: false, lastEventAt: null, latencyMs: null, message: errorMsg ?? "Provider error" });
+              set({ feedState: "error", feedMessage: `${errorMsg ?? "Provider error"} — retry in ${Math.round(wait / 1000)}s`, snapshot: eng.evaluate(Date.now()) });
+              schedule(wait);
+              return;
+            }
+            errorStreak = 0;
             if (noData) {
               eng.setFeedStatus({ provider: "none", mode: "none", connected: false, tradeLevel: false, quotes: false, greeks: false, lastEventAt: null, latencyMs: null, message: errorMsg ?? "NO LIVE DATA" });
               set({ feedState: "no-live-data", feedMessage: errorMsg, snapshot: eng.evaluate(Date.now()) });

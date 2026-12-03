@@ -41,7 +41,11 @@ export async function thetaGet(path: string, params: Record<string, string>, tim
     throw new ProviderError("ThetaData plan does not include this data", "unauthorized", 403);
   }
   if (res.status === 429) throw new ProviderError("ThetaData rate limited", "rate-limited", 429);
-  if (!res.ok) throw new ProviderError(`ThetaData HTTP ${res.status}`, "upstream", 502);
+  if (!res.ok) {
+    const detail = text.replace(/\s+/g, " ").trim().slice(0, 140);
+    const hint = res.status === 503 ? "Theta Terminal not ready — still connecting/logging in, or data unavailable right now" : `ThetaData HTTP ${res.status}`;
+    throw new ProviderError(detail ? `${hint} (${res.status}: ${detail})` : `${hint} (${res.status})`, "upstream", 502);
+  }
   return flattenThetaResponse(text);
 }
 
