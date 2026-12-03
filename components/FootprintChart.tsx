@@ -742,7 +742,7 @@ export default function FootprintChart() {
           `Volume: ${formatCompact(candle.volume, 2)}`,
           `Delta: ${formatSigned(candle.delta, 2)} (${candle.volume ? ((candle.delta / candle.volume) * 100).toFixed(1) : "0"}%)`,
           `CVD: ${formatSigned(candle.cumulativeDelta, 2)}`,
-          `Trades: ${candle.tradeCount.toLocaleString()}`,
+          `Trades: ${candle.tradeCount.toLocaleString("en-US")}`,
           ...(venues.length > 1 ? ["", ...venues] : []),
         ].join("\n"),
         e
@@ -1059,7 +1059,7 @@ function drawSummary(ctx: CanvasRenderingContext2D, candle: FootprintCandle, x: 
       bg: withAlpha(candle.delta >= 0 ? p.buy : p.sell, 0.08 + Math.min(0.35, Math.abs(deltaPct))),
     },
     { text: formatSigned(candle.cumulativeDelta), color: candle.cumulativeDelta >= 0 ? p.buy : p.sell },
-    { text: candle.tradeCount.toLocaleString(), color: p.textMuted },
+    { text: candle.tradeCount.toLocaleString("en-US"), color: p.textMuted },
   ];
   ctx.font = monoFont(10, 500);
   ctx.textAlign = "right";

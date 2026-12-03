@@ -203,7 +203,7 @@ export function detectBatchedOptionClusters(
       uoaCount,
       intensity,
       strikesSummary,
-      summaryAr: `${first.type === "CALL" ? "دفعات شراء CALL" : "دفعات بيع PUT"} عبر ${arr.length} عقود · حجم ${totalVolume.toLocaleString()} · قيمة ~${fmtUsdShort(totalNotionalUsd)}`,
+      summaryAr: `${first.type === "CALL" ? "دفعات شراء CALL" : "دفعات بيع PUT"} عبر ${arr.length} عقود · حجم ${totalVolume.toLocaleString("en-US")} · قيمة ~${fmtUsdShort(totalNotionalUsd)}`,
       contracts: arr.slice(0, 8),
     });
   }

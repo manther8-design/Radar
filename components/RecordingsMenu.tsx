@@ -17,7 +17,7 @@ export function formatBytes(bytes: number): string {
 function formatStart(ms: number): string {
   const d = new Date(ms);
   const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return `${date} ${time}`;
 }
 

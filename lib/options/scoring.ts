@@ -131,7 +131,7 @@ export function whaleScore(m: ContractMetrics, right: OptionRight, weights: Whal
   const f: ScoreFactor[] = [
     { name: "Large Trade Size", weight: weights.largeTradeSize, available: m.tradeLevel,
       value: c01(lin(m.maxRelToMedian15m, 2, 10) * 0.6 + lin(m.largestPrintPremium15m, 2_000, 50_000) * 0.4),
-      note: m.tradeLevel ? `largest ${fmt(m.maxRelToMedian15m)}× median, $${Math.round(m.largestPrintPremium15m).toLocaleString()} premium` : "trade-level prints unavailable" },
+      note: m.tradeLevel ? `largest ${fmt(m.maxRelToMedian15m)}× median, $${Math.round(m.largestPrintPremium15m).toLocaleString("en-US")} premium` : "trade-level prints unavailable" },
     { name: "Volume Anomaly", weight: weights.volumeAnomaly, available: m.benchmarkWarm || m.windows[300].volume > 0,
       value: lin(Math.log2(Math.max(1, m.volumeRatio5m)), 1, 4), note: `${fmt(m.volumeRatio5m)}× contract baseline (5m)` },
     { name: "Repeated Buy Activity", weight: weights.repeatedBuyActivity, available: m.tradeLevel,

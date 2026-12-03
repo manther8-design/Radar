@@ -166,3 +166,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 - Snapshot plans: estimated buy/sell from print position in the spread (shown with ~).
 - ThetaData: IV and greeks computed locally (Black-Scholes).
 - See docs/TOP10_ANALYST.md.
+
+## v3.8.1
+- Pin number/time formatting locales (en-US/en-GB) everywhere to avoid server/client mismatches on Arabic-locale systems.

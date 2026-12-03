@@ -96,7 +96,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
           {st.provider && <span className="cor-badge">{st.provider}</span>}
           {st.tradeLevelAvailable === false && <span className="cor-badge cor-badge-warn">Snapshot-only (no trade prints)</span>}
           {st.market && <span className="cor-badge">Market: {st.market.regime}{st.market.delayed ? " · delayed" : ""}</span>}
-          {snap && <span className="cor-muted">{snap.tracked} عقد مُتتبَّع · آخر تحديث {st.lastCycleAt ? new Date(st.lastCycleAt).toLocaleTimeString() : "—"}</span>}
+          {snap && <span className="cor-muted">{snap.tracked} عقد مُتتبَّع · آخر تحديث {st.lastCycleAt ? new Date(st.lastCycleAt).toLocaleTimeString("en-GB") : "—"}</span>}
         </div>
         <div className="cor-actions">
           <button type="button" className={st.running ? "cor-btn cor-btn-stop" : "cor-btn cor-btn-go"} onClick={() => (st.running ? st.stop() : st.start())}>{st.running ? "إيقاف" : "تشغيل الماسح"}</button>
@@ -228,7 +228,7 @@ function Detail({ row, inCluster, onClose }: { row: HunterRow; inCluster: boolea
           <p className="cor-muted">{setup.disclaimer}</p>
         </div>
       ) : <p className="cor-muted">Setup: {reason}</p>}
-      <details><summary>Lifecycle transitions</summary><p className="cor-muted">{row.lastTransition ? `${row.lastTransition.from} → ${row.lastTransition.to} @ ${new Date(row.lastTransition.at).toLocaleTimeString()}` : "—"} · in state since {new Date(row.lifecycleSince).toLocaleTimeString()}</p></details>
+      <details><summary>Lifecycle transitions</summary><p className="cor-muted">{row.lastTransition ? `${row.lastTransition.from} → ${row.lastTransition.to} @ ${new Date(row.lastTransition.at).toLocaleTimeString("en-GB")}` : "—"} · in state since {new Date(row.lifecycleSince).toLocaleTimeString("en-GB")}</p></details>
     </div>
   );
 }
@@ -264,7 +264,7 @@ function AlertsView() {
       <button type="button" className="cor-btn" onClick={clear}>مسح</button>
       {alerts.map((a) => (
         <article key={a.id} className={`cor-alert cor-alert-${a.type.replace(/\s+/g, "-").toLowerCase()}`}>
-          <header><b>{a.test ? "[TEST] " : ""}{a.type}{a.escalation ? " ↑" : ""}</b><span>{new Date(a.timestamp).toLocaleTimeString()}</span></header>
+          <header><b>{a.test ? "[TEST] " : ""}{a.type}{a.escalation ? " ↑" : ""}</b><span>{new Date(a.timestamp).toLocaleTimeString("en-GB")}</span></header>
           <p>{a.label} · Premium {f(a.premium)} · DTE {a.dte} · State {a.state}</p>
           <p>Whale {a.whale} · Early {a.early} · Accel {a.acceleration} · Quality {a.quality} · Trap {a.trap} · {a.confirmation}</p>
           <p className="cor-muted">{a.activitySummary} · Source {a.dataSource} · Data Confidence {a.dataConfidence}</p>
@@ -294,7 +294,7 @@ function MemoryView() {
   if (!o || !o.sampleSize) return <p className="cor-muted">لم تُسجل فرص بعد. يتم الحفظ تلقائياً عند اكتشاف نشاط غير طبيعي ببيانات حية، ثم تتبع النتائج (1m…4h، MFE، MAE، القمة).</p>;
   return (
     <div className="cor-memory">
-      <p>Sample Size <b>{o.sampleSize}</b> · Period {o.dataPeriod.from ? new Date(o.dataPeriod.from).toLocaleDateString() : "—"} → {o.dataPeriod.to ? new Date(o.dataPeriod.to).toLocaleDateString() : "—"}</p>
+      <p>Sample Size <b>{o.sampleSize}</b> · Period {o.dataPeriod.from ? new Date(o.dataPeriod.from).toLocaleDateString("en-CA") : "—"} → {o.dataPeriod.to ? new Date(o.dataPeriod.to).toLocaleDateString("en-CA") : "—"}</p>
       <p>Average MFE {f(o.averageMfePct, 1)}% · Average MAE {f(o.averageMaePct, 1)}% · Median Return {f(o.medianReturnPct, 1)}% · Median Time to Peak {f(o.medianTimeToPeakMin, 0)} min</p>
       <p>Hit Rate (MFE ≥ 100%): {o.hitRatePct === null ? "محجوب — عينة غير كافية" : `${f(o.hitRatePct, 1)}%`} · False Signal Rate: {o.falseSignalRatePct === null ? "—" : `${f(o.falseSignalRatePct, 1)}%`}</p>
       <p className="cor-muted">{o.note}</p>
@@ -443,7 +443,7 @@ function Sizing({ riskPerContract, entry, multiplier }: { riskPerContract: numbe
     <div className="cor-sizing">
       <label>رأس المال $<input type="number" value={equity} onChange={(e) => update({ accountEquity: Math.max(0, Number(e.target.value)) })} /></label>
       <label>مخاطرة %<input type="number" step="0.25" value={riskPct} onChange={(e) => update({ riskPerTradePct: Math.max(0, Number(e.target.value)) })} /></label>
-      <span>الحد الأقصى: <b>{contracts}</b> عقد · التكلفة ≈ ${Math.round(contracts * entry * multiplier).toLocaleString()} · أقصى خسارة حتى الوقف ≈ ${Math.round(contracts * riskPerContract).toLocaleString()}</span>
+      <span>الحد الأقصى: <b>{contracts}</b> عقد · التكلفة ≈ ${Math.round(contracts * entry * multiplier).toLocaleString("en-US")} · أقصى خسارة حتى الوقف ≈ ${Math.round(contracts * riskPerContract).toLocaleString("en-US")}</span>
       <span className="cor-muted">الخسارة قد تتجاوز الوقف (فجوات سعرية) وقد تصل إلى كامل قيمة العقد.</span>
     </div>
   );

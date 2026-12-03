@@ -78,7 +78,7 @@ export default function ReplayBar() {
       <span className="replay-time muted">
         {formatDuration(position - meta.startedAt)} / {formatDuration(duration)}
       </span>
-      <span className="replay-meta" title={`${meta.symbol} · ${venues} · recorded ${new Date(meta.startedAt).toLocaleString()}`}>
+      <span className="replay-meta" title={`${meta.symbol} · ${venues} · recorded ${new Date(meta.startedAt).toLocaleString("en-US")}`}>
         {seeking ? "Seeking…" : ended ? "End of recording" : `${meta.symbol} · ${meta.selectedVenues.length > 1 ? `${meta.selectedVenues.length} venues` : venues}`}
       </span>
       <button type="button" className="ui-button chip" onClick={() => session.exitReplay()} data-hint="Back to the live feed">

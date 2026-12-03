@@ -844,7 +844,7 @@ export default function Radar40Workbench({
                   </div>
                   <div className="r40-mono" dir="ltr" style={{ textAlign: "end" }}>
                     <strong>{fmtNotional(b.totalNotionalUsd)}</strong>
-                    <div className="r40-sub">Vol {b.totalVolume.toLocaleString()} · Spot {fmtMoney(b.spot)}</div>
+                    <div className="r40-sub">Vol {b.totalVolume.toLocaleString("en-US")} · Spot {fmtMoney(b.spot)}</div>
                     <button
                       type="button"
                       className="ui-button"
@@ -867,7 +867,7 @@ export default function Radar40Workbench({
               <div className="r40-bt-grid" style={{ marginBottom: 12 }}>
                 <div className="r40-box">
                   <h4>حجم وقيمة CALL / PUT</h4>
-                  <div className="r40-kv"><span>Volume</span><span className="r40-mono" dir="ltr">{optReport.callVolume.toLocaleString()} / {optReport.putVolume.toLocaleString()}</span></div>
+                  <div className="r40-kv"><span>Volume</span><span className="r40-mono" dir="ltr">{optReport.callVolume.toLocaleString("en-US")} / {optReport.putVolume.toLocaleString("en-US")}</span></div>
                   <div className="r40-kv"><span>Notional / PCR</span><span className="r40-mono" dir="ltr">{fmtNotional(optReport.callNotionalUsd)} / {fmtNotional(optReport.putNotionalUsd)} · {optReport.putCallRatio ?? "—"}</span></div>
                 </div>
                 <div className="r40-box">
@@ -877,7 +877,7 @@ export default function Radar40Workbench({
                 </div>
                 <div className="r40-box">
                   <h4>GEX &amp; UOA &amp; دفعات</h4>
-                  <div className="r40-kv"><span>Net GEX Proxy</span><span className="r40-mono" dir="ltr">{optReport.netGexProxy?.toLocaleString() ?? "—"}</span></div>
+                  <div className="r40-kv"><span>Net GEX Proxy</span><span className="r40-mono" dir="ltr">{optReport.netGexProxy?.toLocaleString("en-US") ?? "—"}</span></div>
                   <div className="r40-kv"><span>UOA / Batches</span><span className="r40-mono">{optReport.uoaContracts.length} / {optReport.batchedClusters.length}</span></div>
                 </div>
                 <div className="r40-box">
@@ -922,7 +922,7 @@ export default function Radar40Workbench({
                         <td className="r40-mono" dir="ltr">{fmtMoney(c.bid)} / {fmtMoney(c.ask)} ({fmtMoney(c.mid)})</td>
                         <td className="r40-mono" dir="ltr">{c.spreadPct}%</td>
                         <td className="r40-mono" dir="ltr">
-                          <strong>{c.volume.toLocaleString()}</strong> / {c.openInterest.toLocaleString()} {c.volOiRatio != null ? `(${c.volOiRatio}×)` : "(—)"}
+                          <strong>{c.volume.toLocaleString("en-US")}</strong> / {c.openInterest.toLocaleString("en-US")} {c.volOiRatio != null ? `(${c.volOiRatio}×)` : "(—)"}
                         </td>
                         <td className="r40-mono" dir="ltr">
                           <strong>{fmtNotional(c.notionalUsd)}</strong>
@@ -973,7 +973,7 @@ export default function Radar40Workbench({
                   <div className="r40-sub">{a.reasonAr}</div>
                 </div>
                 <div className="r40-mono r40-sub">
-                  {fmtMoney(a.price)} · Score {a.score} ({a.timing}) · {new Date(a.ts).toLocaleTimeString()}
+                  {fmtMoney(a.price)} · Score {a.score} ({a.timing}) · {new Date(a.ts).toLocaleTimeString("en-GB")}
                 </div>
               </div>
             ))
@@ -1196,7 +1196,7 @@ export default function Radar40Workbench({
           ) : (
             calibrationHistory.slice(0, 4).map((v) => (
               <div key={v.id} className="r40-kv">
-                <span>{v.noteAr} <small className="r40-sub">({new Date(v.ts).toLocaleDateString()})</small></span>
+                <span>{v.noteAr} <small className="r40-sub">({new Date(v.ts).toLocaleDateString("en-CA")})</small></span>
                 <button type="button" className="ui-button" style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => rollbackCalibration(v.id)}>
                   تراجع
                 </button>
