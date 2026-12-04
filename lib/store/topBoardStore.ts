@@ -6,6 +6,7 @@ import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { emptyBoard, updateTopBoard, type BoardEvent, type TopBoardState } from "@/lib/options/topBoard";
 import type { AnalystView } from "@/lib/options/analyst";
 import type { EntrySignal } from "@/lib/options/entrySignal";
+import type { DiversifyRules } from "@/lib/options/portfolio";
 import type { TopEntry } from "@/lib/options/topBoard";
 
 interface TopBoardStore {
@@ -21,6 +22,9 @@ interface TopBoardStore {
   /** Max contract price per share (×100 = per contract). */
   maxPremium: number;
   setTopN: (n: number) => void;
+  /** Diversification overrides (defaults derive from the risk per trade). */
+  diversify: Partial<DiversifyRules>;
+  setDiversify: (p: Partial<DiversifyRules>) => void;
   setMaxPremium: (p: number) => void;
   apply: (views: AnalystView[], now: number, date: string) => BoardEvent[];
   /** Store the latest entry signals; returns entries that just turned GO. */
@@ -43,6 +47,8 @@ export const useTopBoardStore = create<TopBoardStore>()(
       },
       riskDollars: 100,
       topN: 50,
+      diversify: {},
+      setDiversify: (p) => set({ diversify: { ...get().diversify, ...p } }),
       maxPremium: 2,
       setTopN: (n) => set({ topN: [10, 20, 30, 50].includes(n) ? n : 50 }),
       setMaxPremium: (p) => set({ maxPremium: Math.max(0.05, Math.min(50, Math.round((Number(p) || 2) * 100) / 100)) }),
@@ -73,7 +79,7 @@ export const useTopBoardStore = create<TopBoardStore>()(
       migrate: (persisted) => ({ topN: 50, maxPremium: 2, ...(persisted as object) }) as never,
       storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
-      partialize: (s) => ({ board: s.board, telegramOn: s.telegramOn, riskDollars: s.riskDollars, topN: s.topN, maxPremium: s.maxPremium }),
+      partialize: (s) => ({ board: s.board, telegramOn: s.telegramOn, riskDollars: s.riskDollars, topN: s.topN, maxPremium: s.maxPremium, diversify: s.diversify }),
     },
   ),
 );

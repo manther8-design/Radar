@@ -216,3 +216,7 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v4.3.0
 - Deeper learning: price paths + 4-day shadow tracking, exit tuning by replay (stop/target/time stop, apply per bucket), analyst-check weights, interaction features, recency weighting, auto-blocks for losing conditions (toggle), learning journal, GO-vs-board comparison.
+
+## v4.4.0
+- Fibonacci: today's latest impulse leg on the underlying → 6th entry confirmation (continuation from the 0.382–0.618 golden zone / counter-trend only after reclaiming 0.618), invalidation beyond 0.786, underlying targets (leg end, 1.272), levels shown on each idea.
+- Diversification guard for GO signals: per stock, per correlated cluster (semis, megatech, software, crypto, index…), max open, max share in one direction (+15% on trend days) and max open risk; strongest approved first; exposure summary + settings on the board.

@@ -96,3 +96,20 @@ Budget cap: ideas whose ask is above **$2.00** ($200 per contract) never enter t
   - A banner shows the day type and the index reads. It offers to add SPY/QQQ to the watchlist.
   - Sound, browser notification and Telegram once per day per kind.
 - **GO alerts:** chime, browser notification and Telegram.
+
+## v4.4: Fibonacci and diversification
+- **Fibonacci** (`lib/options/fibonacci.ts`): uses the latest impulse leg of today's session (session high/low and their order). The leg must span at least 0.6%.
+  - **Continuation** (put on a down leg, call on an up leg):
+    - Confirmed when price is in the 0.382–0.618 golden zone, or after a light pullback (0.1–0.382).
+    - Not confirmed when price is at the end of the leg (chasing) or beyond 0.786 (the leg is broken).
+    - Targets: the end of the leg, then the 1.272 extension.
+  - **Counter-trend:** confirmed only after reclaiming 0.618. Weak under 0.382.
+  - It is the 6th confirmation; the GO rule stays at 4 confirmations.
+- **Diversification** (`lib/options/portfolio.ts`, `lib/options/sectors.ts`): new GO signals are checked against the open GO paper book, strongest first.
+  - Defaults:
+    - 1 position per stock
+    - 2 per cluster
+    - 8 open in total
+    - at most 75% in one direction (90% on trend days, only applied from 4 positions)
+    - open risk up to 6× the risk per trade
+  - A blocked signal shows the reason. All limits can be edited on the board.

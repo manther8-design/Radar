@@ -14,6 +14,7 @@
  * Pure function; analysis only — never places orders.
  */
 import type { AnalystCheck, AnalystPlan } from "./analyst";
+import { fibLeg, readFib, type FibLeg } from "./fibonacci";
 
 export type EntryState = "WAIT" | "ARMED" | "GO" | "MISSED" | "BLOCKED";
 
@@ -33,6 +34,8 @@ export interface UnderlyingTape {
   orHigh?: number | null;
   orLow?: number | null;
   open?: number | null;
+  /** Today's latest impulse leg with Fibonacci levels. */
+  fib?: FibLeg | null;
   at: number;
 }
 
@@ -84,6 +87,9 @@ export interface EntrySignal {
   cost: number;
   riskDollars: number;
   notes: string[];
+  /** Underlying targets from Fibonacci (leg end, 1.272 extension). */
+  fibTargets?: number[];
+  fib?: FibLeg | null;
   at: number;
 }
 
@@ -130,6 +136,13 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
     { key: "vwap", label: call ? "السهم فوق VWAP" : "السهم تحت VWAP", ok: vwapOk },
     { key: "market", label: "السوق العام غير معاكس", ok: inp.marketModifier !== null ? inp.marketModifier >= 1 : null },
   ];
+  const fr = readFib(tape?.fib ?? null, inp.right, price);
+  if (tape?.fib) {
+    conf.push({ key: "fib", label: fr.label, ok: fr.ok });
+    base.fib = tape.fib;
+    base.fibTargets = fr.targets;
+    if (fr.note) notes.push(`📐 ${fr.note}`);
+  }
   base.confirmations = conf;
   base.okCount = conf.filter((c) => c.ok === true).length;
   const known = conf.filter((c) => c.ok !== null).length;
@@ -192,12 +205,12 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   const rrOk = rr !== null && rr >= MIN_RR;
   if (crossed && base.okCount >= needed && rrOk) {
     base.state = "GO";
-    base.headline = `ادخل الآن — ${base.trigger?.text ?? "تأكيد"} مع ${base.okCount}/5 تأكيدات · حتى ${maxEntry}`;
+    base.headline = `ادخل الآن — ${base.trigger?.text ?? "تأكيد"} مع ${base.okCount}/${conf.length} تأكيدات · حتى ${maxEntry}`;
   } else if (crossed || near) {
     base.state = "ARMED";
     const missing: string[] = [];
     if (!crossed) missing.push(`السهم على بعد ${pct(base.distancePct ?? 0)} من ${base.trigger?.level}`);
-    if (base.okCount < needed) missing.push(`تأكيدات ${base.okCount}/5`);
+    if (base.okCount < needed) missing.push(`تأكيدات ${base.okCount}/${conf.length}`);
     if (!rrOk) missing.push(`العائد/المخاطرة ${rr !== null ? r2(rr) : "?"} أقل من ${MIN_RR}`);
     base.headline = `جاهزة للانطلاق — ينقص: ${missing.join("، ")}`;
   } else {
@@ -242,6 +255,7 @@ export function tapeFromBars(
     orHigh: sess.length >= 3 ? Math.max(...sess.slice(0, 3).map((b) => b.h)) : null,
     orLow: sess.length >= 3 ? Math.min(...sess.slice(0, 3).map((b) => b.l)) : null,
     open: sess[0].c > 0 ? (sess[0].h + sess[0].l + sess[0].c) / 3 : null,
+    fib: fibLeg(done.map((b) => ({ t: b.t, h: b.h, l: b.l }))),
     at: now,
   };
 }

@@ -33,6 +33,7 @@ import { optionsSession, sessionStartMinute, isWeekdayNy, type OptionsSession } 
 import { useLearnStore } from "@/lib/store/learnStore";
 import { learnedAdjustment, learnedBlock, type CandidateFeatures } from "@/lib/options/learning";
 import { exitParamsFor } from "@/lib/options/tuning";
+import { diversify, DEFAULT_DIVERSIFY } from "@/lib/options/portfolio";
 import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
 import { parseOcc } from "@/lib/options/occ";
 import { parseYahooChart } from "@/lib/engine/watchSnapshot";
@@ -556,6 +557,17 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 extraNotes: (() => { const g = get().gex[e.underlying]; return g && tape?.price ? gexNotes(g, e.right, tape.price) : []; })(),
                 learnedNote: e.learned?.adjust ? `التعلّم من النتائج: ${e.learned.adjust > 0 ? "+" : ""}${e.learned.adjust} (${e.learned.reasons[0] ?? ""})` : null,
               }, tape, nyMin, useTopBoardStore.getState().riskDollars, t);
+            }
+            // Diversification: new GO signals must fit the open book (per stock / cluster / direction / risk).
+            {
+              const tbs = useTopBoardStore.getState();
+              const rules = { ...DEFAULT_DIVERSIFY(tbs.riskDollars), ...tbs.diversify };
+              const openBook = ls.trades.filter((x) => x.status === "OPEN" && (x.source ?? "go") === "go")
+                .map((x) => ({ underlying: x.features.underlying, right: x.features.right, risk: tbs.riskDollars }));
+              const cands = tbs.board.entries.filter((e) => signals[e.id]?.state === "GO" && !e.goAt)
+                .map((e) => ({ id: e.id, underlying: e.underlying, right: e.right, conviction: e.conviction, risk: tbs.riskDollars }));
+              const blockedIds = diversify(cands, openBook, rules, dayType.kind === "TREND_DOWN" || dayType.kind === "TREND_UP");
+              for (const [id, why] of Object.entries(blockedIds)) signals[id] = { ...signals[id], state: "BLOCKED", headline: why };
             }
             const fired = useTopBoardStore.getState().applySignals(signals, t);
             for (const e of fired) {

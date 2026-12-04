@@ -10,6 +10,10 @@ import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
 import { SESSION_LABEL, type OptionsSession } from "@/lib/options/session";
 import { upcomingEvents } from "@/lib/options/catalysts";
 import { OI_VERDICT_AR, type OiVerdict } from "@/lib/options/oiConfirm";
+import { useLearnStore } from "@/lib/store/learnStore";
+import { DEFAULT_DIVERSIFY, exposure, type DiversifyRules } from "@/lib/options/portfolio";
+import { clusterLabel } from "@/lib/options/sectors";
+import type { PaperTrade } from "@/lib/options/paperSim";
 import { changePct, effective, maxGainPct, gainSinceGoPct, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
 import type { EntryState } from "@/lib/options/entrySignal";
 import type { CheckStatus } from "@/lib/options/analyst";
@@ -85,6 +89,17 @@ function EntryCard({ e, rank, open, onToggle, now }: { e: TopEntry; rank: number
                     <li key={c.key} className={c.ok === true ? "is-pass" : c.ok === false ? "is-fail" : "is-na"}><span className="t10-ic">{c.ok === true ? "✓" : c.ok === false ? "✗" : "·"}</span><div>{c.label}</div></li>
                   ))}
                 </ul>
+                {e.signal.fib ? (
+                  <div className="t10-fib">
+                    <b>📐 فيبوناتشي — موجة {e.signal.fib.dir === "down" ? "هابطة" : "صاعدة"} {e.signal.fib.dir === "down" ? e.signal.fib.high.toFixed(2) + " → " + e.signal.fib.low.toFixed(2) : e.signal.fib.low.toFixed(2) + " → " + e.signal.fib.high.toFixed(2)}</b>
+                    <span>0.382 <b>{e.signal.fib.levels["0.382"].toFixed(2)}</b></span>
+                    <span>0.5 <b>{e.signal.fib.levels["0.5"].toFixed(2)}</b></span>
+                    <span>0.618 <b>{e.signal.fib.levels["0.618"].toFixed(2)}</b></span>
+                    <span>0.786 <b>{e.signal.fib.levels["0.786"].toFixed(2)}</b></span>
+                    <span>امتداد 1.272 <b>{e.signal.fib.ext1272.toFixed(2)}</b></span>
+                    {e.signal.fibTargets?.length ? <span>أهداف السهم <b>{e.signal.fibTargets.join(" ← ")}</b></span> : null}
+                  </div>
+                ) : null}
                 {e.signal.notes.map((n, i) => <p key={i} className="t10-note-s">{n}</p>)}
               </>
             ) : null}
@@ -139,6 +154,13 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
   const [priceText, setPriceText] = React.useState("");
   React.useEffect(() => { setPriceText(String(maxPremium)); }, [maxPremium]);
   const [filter, setFilter] = React.useState<Filter>("all");
+  const divOverrides: Partial<DiversifyRules> = useTopBoardStore((s) => s.diversify);
+  const setDiversify = useTopBoardStore((s) => s.setDiversify);
+  const rules: DiversifyRules = { ...DEFAULT_DIVERSIFY(riskDollars), ...divOverrides };
+  const trades: PaperTrade[] = useLearnStore((s) => s.trades);
+  const book = trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === "go").map((t) => ({ underlying: t.features.underlying, right: t.features.right, risk: riskDollars }));
+  const exp = exposure(book);
+  const [showDiv, setShowDiv] = React.useState(false);
   const [now, setNow] = React.useState(0);
   React.useEffect(() => { setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(id); }, []);
   const [showOut, setShowOut] = React.useState(false);
@@ -175,6 +197,20 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
         const ev = d ? upcomingEvents(d, 1) : [];
         return ev.length ? <div className="t10-note">📅 {ev.map((e) => `${e.date === d ? "اليوم" : "غداً"}: ${e.label}`).join(" · ")} — الدخول يتوقف تلقائياً قبل الإعلان بـ 15 دقيقة وبعده بـ 20 دقيقة.</div> : null;
       })()}
+      <div className="t10-div">
+        <button type="button" className="rg-toggle" onClick={() => setShowDiv((x) => !x)}>🛡️ التنويع: {exp.total}/{rules.maxOpen} مراكز · كول {exp.calls} · بوت {exp.puts} · مخاطرة {Math.round(exp.risk)}$/{Math.round(rules.maxOpenRisk)}$ {showDiv ? "▾" : "▸"}</button>
+        {exp.byCluster.size ? <span className="t10-div-cl">{[...exp.byCluster.entries()].map(([c, n]) => <small key={c}>{clusterLabel(c)} {n}</small>)}</span> : null}
+        {showDiv ? (
+          <div className="t10-div-set">
+            <label>لكل سهم<input type="number" min={1} max={5} value={rules.maxPerUnderlying} onChange={(e) => setDiversify({ maxPerUnderlying: Math.max(1, Number(e.target.value) || 1) })} /></label>
+            <label>لكل قطاع<input type="number" min={1} max={10} value={rules.maxPerCluster} onChange={(e) => setDiversify({ maxPerCluster: Math.max(1, Number(e.target.value) || 1) })} /></label>
+            <label>أقصى مراكز<input type="number" min={1} max={50} value={rules.maxOpen} onChange={(e) => setDiversify({ maxOpen: Math.max(1, Number(e.target.value) || 1) })} /></label>
+            <label>أقصى نسبة لاتجاه واحد %<input type="number" min={50} max={100} step={5} value={Math.round(rules.maxSameDirection * 100)} onChange={(e) => setDiversify({ maxSameDirection: Math.min(1, Math.max(0.5, (Number(e.target.value) || 75) / 100)) })} /></label>
+            <label>أقصى مخاطرة مفتوحة $<input type="number" min={50} step={50} value={Math.round(rules.maxOpenRisk)} onChange={(e) => setDiversify({ maxOpenRisk: Math.max(50, Number(e.target.value) || 600) })} /></label>
+            <small>إشارة «ادخل» الجديدة تُمنع إذا خالفت أي حد، وتُختار الأقوى أولاً. القطاعات المترابطة (أشباه الموصلات، التقنية الكبرى، الكريبتو، المؤشرات…) تُحسب معاً لأنها تنعكس معاً. في يوم الاتجاه العام يُسمح بـ 15% إضافية لنفس الاتجاه.</small>
+          </div>
+        ) : null}
+      </div>
       {scanMax * 1.5 < maxPremium ? <div className="t10-note">نطاق سعر الماسح (حتى ${scanMax}) أضيق من أقصى سعر للقائمة (${maxPremium}) — وسّع «نطاق السعر» أعلى الماسح ليرى عقوداً حتى ${maxPremium}.</div> : null}
       <div className="t10-filters">
         {([["all", `الكل ${all.length}`], ["go", `🚀 ادخل ${counts.go}`], ["armed", `قريبة ${counts.armed}`], ["call", `كول ${counts.call}`], ["put", `بوت ${counts.put}`]] as Array<[Filter, string]>).map(([k, l]) => (
