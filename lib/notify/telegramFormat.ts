@@ -85,3 +85,12 @@ export function formatTopBoard(m: TopBoardMessage): string {
   lines.push("<i>تحليل فقط — ليس توصية</i>");
   return lines.join("\n").slice(0, 3900);
 }
+
+/** Whole-market day type change (trend down / up). */
+export function formatRegime(kind: "TREND_DOWN" | "TREND_UP", strength: number, reasons: string[]): string {
+  const head = kind === "TREND_DOWN" ? "📉 <b>يوم هبوط عام</b>" : "📈 <b>يوم صعود عام</b>";
+  const lines = [head + ` · قوة ${esc(Math.round(strength))}/100`, ...reasons.slice(0, 6).map((r) => "• " + esc(r))];
+  lines.push(kind === "TREND_DOWN" ? "الرادار يمنع الكول اليوم ويعطي البوت أولوية." : "الرادار يمنع البوت اليوم ويعطي الكول أولوية.");
+  lines.push("<i>تحليل فقط — ليس توصية</i>");
+  return lines.join("\n").slice(0, 3900);
+}

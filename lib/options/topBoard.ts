@@ -79,7 +79,19 @@ export function gainSinceGoPct(e: Pick<TopEntry, "goAsk" | "lastMid">): number |
 
 export const emptyBoard = (date: string): TopBoardState => ({ date, entries: [], removed: [], archive: [] });
 
-const ideaKey = (v: { underlying: string; right: string }) => `${v.underlying}|${v.right}`;
+export interface BoardOptions {
+  /** How many ideas the board keeps (10–50). */
+  topN: number;
+  /** Max contract price per share (×100 per contract). */
+  maxPremium: number;
+}
+export const DEFAULT_BOARD_OPTIONS: BoardOptions = { topN: 50, maxPremium: MAX_TOP_PREMIUM };
+
+/** Small boards: one idea per stock+direction. Large boards: one per stock+direction+expiration. */
+const ideaKeyFor = (topN: number) => (v: { underlying: string; right: string; expiration: string }) =>
+  topN <= 10 ? `${v.underlying}|${v.right}` : `${v.underlying}|${v.right}|${v.expiration}`;
+/** Max entries per stock: 2 on a 10-board, scaling up to 6 on a 50-board. */
+export const perUnderlyingCap = (topN: number) => (topN <= 10 ? MAX_PER_UNDERLYING : Math.max(3, Math.round(topN / 8)));
 
 /** Effective strength used for ranking: an AVOID verdict halves it so it gets replaced first. */
 export const effective = (e: Pick<TopEntry, "conviction" | "verdict">) => (e.verdict === "AVOID" ? e.conviction * 0.5 : e.conviction);
@@ -91,7 +103,7 @@ export function maxGainPct(e: Pick<TopEntry, "entryMid" | "maxMid">): number | n
   return e.entryMid && e.maxMid !== null ? (e.maxMid / e.entryMid - 1) * 100 : null;
 }
 
-function fromView(v: AnalystView, now: number): TopEntry {
+function fromView(v: AnalystView, now: number, ideaKey: (v: AnalystView) => string): TopEntry {
   return {
     id: v.contractId, ideaKey: ideaKey(v), underlying: v.underlying, right: v.right, strike: v.strike, expiration: v.expiration, label: v.label,
     addedAt: now, updatedAt: now, entryMid: v.mid, entryUnderlying: v.underlyingPrice, convictionAtAdd: v.conviction, conviction: v.conviction,
@@ -122,7 +134,11 @@ function archiveDay(s: TopBoardState): ArchivedDay {
 /**
  * Feed the latest analyses (any order). Returns the new state and what changed.
  */
-export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: number, date: string): { state: TopBoardState; events: BoardEvent[] } {
+export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: number, date: string, options: Partial<BoardOptions> = {}): { state: TopBoardState; events: BoardEvent[] } {
+  const o = { ...DEFAULT_BOARD_OPTIONS, ...options };
+  const topN = Math.max(5, Math.min(100, Math.round(o.topN)));
+  const ideaKey = ideaKeyFor(topN);
+  const cap = perUnderlyingCap(topN);
   let s: TopBoardState = prev;
   if (s.date !== date) {
     const archive = s.entries.length ? [archiveDay(s), ...s.archive].slice(0, 10) : s.archive;
@@ -137,7 +153,7 @@ export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: n
   const bestPerIdea = new Map<string, AnalystView>();
   for (const v of views) {
     if (v.verdict === "AVOID" || v.conviction < MIN_CONVICTION_TO_ENTER || v.mid === null) continue;
-    if ((v.ask ?? v.mid) > MAX_TOP_PREMIUM) continue; // budget cap: ≤ $2.00 (= $200 per contract)
+    if ((v.ask ?? v.mid) > o.maxPremium) continue; // budget cap per contract (×100)
     const k = ideaKey(v);
     const cur = bestPerIdea.get(k);
     if (!cur || v.conviction > cur.conviction) bestPerIdea.set(k, v);
@@ -150,7 +166,7 @@ export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: n
     if (sameIdea) {
       // Upgrade within the same idea only when clearly better.
       if (v.conviction >= effective(sameIdea) + REPLACE_MARGIN) {
-        const up = { ...fromView(v, now), addedAt: sameIdea.addedAt, upgradedFrom: [...sameIdea.upgradedFrom, sameIdea.label].slice(-5) };
+        const up = { ...fromView(v, now, ideaKey), addedAt: sameIdea.addedAt, upgradedFrom: [...sameIdea.upgradedFrom, sameIdea.label].slice(-5) };
         entries = entries.map((e) => (e.id === sameIdea.id ? up : e));
         removed.unshift({ entry: sameIdea, removedAt: now, reason: `ترقية لعقد أقوى لنفس الفكرة: ${v.label} (${v.conviction} مقابل ${Math.round(effective(sameIdea))})`, replacedBy: v.label });
         events.push({ type: "upgraded", entry: up, from: sameIdea.label });
@@ -158,16 +174,16 @@ export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: n
       continue;
     }
     const perUnderlying = entries.filter((e) => e.underlying === v.underlying).length;
-    if (perUnderlying >= MAX_PER_UNDERLYING) continue;
-    if (entries.length < TOP_N) {
-      const e = fromView(v, now);
+    if (perUnderlying >= cap) continue;
+    if (entries.length < topN) {
+      const e = fromView(v, now, ideaKey);
       entries.push(e);
       events.push({ type: "added", entry: e });
       continue;
     }
     const weakest = entries.reduce((w, e) => (effective(e) < effective(w) ? e : w), entries[0]);
     if (v.conviction >= effective(weakest) + REPLACE_MARGIN) {
-      const e = fromView(v, now);
+      const e = fromView(v, now, ideaKey);
       entries = entries.map((x) => (x.id === weakest.id ? e : x));
       const why = weakest.verdict === "AVOID" ? "تحولت إلى تجنّب" : `ضعفت إلى ${weakest.conviction}`;
       removed.unshift({ entry: weakest, removedAt: now, reason: `${why} — حلّت محلها ${v.label} بقوة ${v.conviction}`, replacedBy: v.label });
@@ -175,5 +191,9 @@ export function updateTopBoard(prev: TopBoardState, views: AnalystView[], now: n
     }
   }
   entries.sort((a, b) => effective(b) - effective(a));
-  return { state: { date: s.date, entries, removed: removed.slice(0, 30), archive: s.archive }, events };
+  if (entries.length > topN) {
+    for (const e of entries.slice(topN)) removed.unshift({ entry: e, removedAt: now, reason: `تقليص القائمة إلى ${topN}`, replacedBy: null });
+    entries = entries.slice(0, topN);
+  }
+  return { state: { date: s.date, entries, removed: removed.slice(0, 100), archive: s.archive }, events };
 }

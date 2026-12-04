@@ -1892,7 +1892,7 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .t10-list-wrap{display:flex;flex-direction:column;gap:6px}
 .t10-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.02)}
 .t10-card.is-open{border-color:rgba(240,185,11,.35)}
-.t10-head{all:unset;cursor:pointer;display:grid;grid-template-columns:28px minmax(170px,1.3fr) 70px 82px minmax(130px,1fr) 110px 52px;gap:10px;align-items:center;padding:8px 12px;width:100%;box-sizing:border-box}
+.t10-head{all:unset;cursor:pointer;display:grid;grid-template-columns:28px minmax(170px,1.3fr) 70px 82px minmax(130px,1fr) 110px 78px;gap:10px;align-items:center;padding:8px 12px;width:100%;box-sizing:border-box}
 .t10-rank{font-weight:700;color:#f0b90b;text-align:center}
 .t10-sym{font-weight:700;direction:ltr;text-align:right}
 .t10-verdict{font-size:11px;padding:2px 8px;border-radius:999px;text-align:center}
@@ -1963,3 +1963,19 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .t10-note-s{margin:4px 0 0;font-size:11px;color:#f0b90b}
 .t10-risk{width:70px;margin-inline-start:4px}
 @media (max-width:900px){.t10-head{grid-template-columns:24px 1fr 60px 64px 90px}}
+
+/* v4.0 regime banner + board controls */
+.rg{border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:6px;border:1px solid rgba(255,255,255,.08)}
+.rg-down{background:rgba(246,70,93,.10);border-color:rgba(246,70,93,.35)}
+.rg-up{background:rgba(53,212,154,.10);border-color:rgba(53,212,154,.35)}
+.rg-chop{background:rgba(255,255,255,.03)}
+.rg-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.rg-head small{color:var(--text-muted,#a3a8b0)}
+.rg-idx{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;direction:ltr;justify-content:flex-end}
+.rg-idx small{color:var(--text-muted,#8a8f98)}
+.t10-filters{display:flex;gap:6px;flex-wrap:wrap}
+.t10-filters button{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:inherit;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}
+.t10-filters button.is-on{background:rgba(240,185,11,.16);border-color:rgba(240,185,11,.5);color:#f0b90b}
+.t10-time{display:flex;flex-direction:column;align-items:flex-start;line-height:1.3}
+.t10-time small{font-size:10px;color:var(--text-muted,#8a8f98)}
+.t10-time small.t10-stale{color:#f6465d}

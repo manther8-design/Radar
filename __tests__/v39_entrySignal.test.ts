@@ -68,3 +68,46 @@ describe("Top-10 price cap", () => {
     expect(r.state.entries.map((e) => e.id)).toEqual(["CHEAP"]);
   });
 });
+
+import { computeDayType, readIndex, regimeAdjust } from "@/lib/options/marketRegime";
+
+describe("market day type", () => {
+  const t = (o: Partial<UnderlyingTape>): UnderlyingTape => ({ price: 100, vwap: 101, hi15: 100.5, lo15: 99.5, dayHigh: 102, dayLow: 99, relVol15: 1, flowImb300: null, orHigh: 101.5, orLow: 100.5, open: 101.5, at: 0, ...o });
+  it("detects a trend-down day from indices + breadth and blocks calls", () => {
+    const idx = ["SPY", "QQQ", "IWM"].map((s) => readIndex(s, t({}), 101.2)!);
+    expect(idx[0].downVotes).toBe(3);
+    const watch = [t({}), t({}), t({}), t({ price: 102 }), t({})];
+    const d = computeDayType(idx, watch, 0);
+    expect(d.kind).toBe("TREND_DOWN");
+    expect(d.breadthBelowVwap).toBeCloseTo(0.8, 6);
+    expect(regimeAdjust("TREND_DOWN", "call")).toBeLessThan(0);
+    const call = evaluateEntry(inp({ dayType: "TREND_DOWN" }), tape(), NOON, 100, 0);
+    expect(call.state).toBe("BLOCKED");
+    expect(call.headline).toContain("هبوط عام");
+  });
+  it("chop when indices disagree", () => {
+    const d = computeDayType([readIndex("SPY", t({}), 101.2)!, readIndex("QQQ", t({ price: 103, vwap: 101 }), 101)!], [], 0);
+    expect(d.kind).toBe("CHOP");
+  });
+  it("trend days allow puts 5 minutes after the open", () => {
+    const put = evaluateEntry(inp({ right: "put", dayType: "TREND_DOWN" }), tape({ price: 99, vwap: 100, lo15: 99.2, hi15: 99.8, dayLow: 97, flowImb300: -0.4 }), 9 * 60 + 36, 100, 0);
+    expect(put.state).toBe("GO");
+  });
+});
+
+describe("board options", () => {
+  const mk = (id: string, und: string, exp: string, conviction: number): AnalystView => ({
+    contractId: id, underlying: und, right: "put", strike: 1, expiration: exp, dte: 10, label: id, conviction, verdict: "READY",
+    thesis: "", checks: [], whyThis: [], risks: [], plan: null, mid: 0.5, bid: 0.48, ask: 0.52, premium: 0.5, underlyingPrice: 10,
+    earningsInDays: null, delta: 0.3, iv: 0.4, buyShare: 0.7, buyShareEstimated: true, clusterStrikes: 0, premium15m: 0, at: 0,
+  });
+  it("50-board keeps several expirations per stock and respects a custom max price", () => {
+    const views = ["2026-12-11", "2026-12-18", "2026-12-24", "2027-01-15"].map((e, i) => mk(`SPY${i}`, "SPY", e, 70 + i));
+    let r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 50, maxPremium: 2 });
+    expect(r.state.entries).toHaveLength(4);
+    r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 10, maxPremium: 2 });
+    expect(r.state.entries).toHaveLength(1);
+    r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 50, maxPremium: 0.4 });
+    expect(r.state.entries).toHaveLength(0);
+  });
+});

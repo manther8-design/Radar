@@ -82,3 +82,17 @@ Contract stop: 50% of the entry mid (60% when DTE < 7). Target: 2×. Position si
 The first GO is recorded (time and ask) and sent to Telegram. The board then tracks the performance since that signal.
 
 Budget cap: ideas whose ask is above **$2.00** ($200 per contract) never enter the Top-10.
+
+## v4.0: board size, price cap, live prices, market day type
+- **Board size:** 10, 20, 30 or 50 (default 50). Above 10, each expiration of a stock+direction is a separate idea. The cap per stock is round(N/8) (6 on a 50-board).
+- **Max contract price:** set on the page, per share; ×100 is the cost per contract. Default $2.00. A notice appears when the scanner's price range is narrower than this cap.
+- **Live prices:** the chain request carries `keep=` with the board's contracts and each stock's 40 strongest tracked contracts. These come back even after their price leaves the scan range. Before this, their price froze once they left the range. Each row shows its price, the cost per contract and the age of the last update; it turns red after 3 minutes.
+- **Market day type** (SPY, QQQ, IWM plus the watchlist share below VWAP):
+  - Each index gets votes for its VWAP side, an opening-range break and a ±0.5% change.
+  - TREND_DOWN / TREND_UP: at least 2 indices have 2 or more votes in the same direction, and the breadth is at least 60% on that side (when known).
+  - Effects on a trend day:
+    - counter-trend entries are BLOCKED, and their conviction is −15 with a risk note
+    - with-trend entries get +8 conviction, start 5 minutes after the open, and need one confirmation less
+  - A banner shows the day type and the index reads. It offers to add SPY/QQQ to the watchlist.
+  - Sound, browser notification and Telegram once per day per kind.
+- **GO alerts:** chime, browser notification and Telegram.

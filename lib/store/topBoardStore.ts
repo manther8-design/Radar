@@ -16,6 +16,12 @@ interface TopBoardStore {
   latest: AnalystView[];
   /** Dollar risk per trade used for position sizing. */
   riskDollars: number;
+  /** Board size (10–50). */
+  topN: number;
+  /** Max contract price per share (×100 = per contract). */
+  maxPremium: number;
+  setTopN: (n: number) => void;
+  setMaxPremium: (p: number) => void;
   apply: (views: AnalystView[], now: number, date: string) => BoardEvent[];
   /** Store the latest entry signals; returns entries that just turned GO. */
   applySignals: (signals: Record<string, EntrySignal>, now: number) => TopEntry[];
@@ -31,11 +37,15 @@ export const useTopBoardStore = create<TopBoardStore>()(
       telegramOn: true,
       latest: [],
       apply: (views, now, date) => {
-        const { state, events } = updateTopBoard(get().board, views, now, date);
+        const { state, events } = updateTopBoard(get().board, views, now, date, { topN: get().topN, maxPremium: get().maxPremium });
         set({ board: state, latest: views.slice(0, 60) });
         return events;
       },
       riskDollars: 100,
+      topN: 50,
+      maxPremium: 2,
+      setTopN: (n) => set({ topN: [10, 20, 30, 50].includes(n) ? n : 50 }),
+      setMaxPremium: (p) => set({ maxPremium: Math.max(0.05, Math.min(50, Math.round((Number(p) || 2) * 100) / 100)) }),
       applySignals: (signals, now) => {
         const fired: TopEntry[] = [];
         const entries = get().board.entries.map((e) => {
@@ -59,10 +69,11 @@ export const useTopBoardStore = create<TopBoardStore>()(
     }),
     {
       name: "oft-top10-v1",
-      version: 1,
+      version: 2,
+      migrate: (persisted) => ({ topN: 50, maxPremium: 2, ...(persisted as object) }) as never,
       storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
-      partialize: (s) => ({ board: s.board, telegramOn: s.telegramOn, riskDollars: s.riskDollars }),
+      partialize: (s) => ({ board: s.board, telegramOn: s.telegramOn, riskDollars: s.riskDollars, topN: s.topN, maxPremium: s.maxPremium }),
     },
   ),
 );

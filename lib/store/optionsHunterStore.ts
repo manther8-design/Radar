@@ -27,7 +27,8 @@ import { sectorForSymbol, type MarketContextReport } from "@/lib/engine/v4/marke
 import { notify, playChime } from "@/lib/alerts/delivery";
 import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
-import { evaluateEntry, tapeFromBars, type EntrySignal } from "@/lib/options/entrySignal";
+import { evaluateEntry, tapeFromBars, type EntrySignal, type UnderlyingTape } from "@/lib/options/entrySignal";
+import { computeDayType, readIndex, regimeAdjust, INDEX_SYMBOLS, type DayType } from "@/lib/options/marketRegime";
 
 /** Max underlyings the options hunter scans (each costs one chain request per cycle). */
 export const MAX_HUNTER_SYMBOLS = 25;
@@ -66,6 +67,8 @@ interface OptionsHunterState {
   snapshot: HunterSnapshot | null;
   alerts: OptionsAlert[];
   market: MarketContext | null;
+  /** Whole-market day type (trend down / up / chop) from SPY·QQQ·IWM + breadth. */
+  dayType: DayType | null;
   /** Server-side live equity flow per watchlist symbol (null = no prints yet). */
   underlyingFlows: Record<string, UnderlyingFlowSummary | null>;
   telegram: { configured: boolean; tokenSet: boolean; lastError: string | null; sent: number };
@@ -189,7 +192,7 @@ async function refreshServerFlows(symbols: string[]): Promise<void> {
   } catch { /* flows stay as last known */ }
 }
 
-const yahooCtx = new Map<string, { price: number | null; changePct: number | null; high: number | null; low: number | null; at: number; bars?: Array<{ t: number; h: number; l: number; c: number; v: number }> }>();
+const yahooCtx = new Map<string, { price: number | null; changePct: number | null; high: number | null; low: number | null; at: number; prevClose?: number | null; bars?: Array<{ t: number; h: number; l: number; c: number; v: number }> }>();
 
 function getEngine(s: OptionsHunterState): OptionsHunterEngine {
   const cfg: Partial<HunterConfig> = { mode: s.mode, premiumMin: s.premiumMin, premiumMax: s.premiumMax, dteMin: s.dteMin, dteMax: s.dteMax };
@@ -230,7 +233,7 @@ async function refreshYahoo(symbol: string): Promise<void> {
     const lows = (r?.indicators?.quote?.[0]?.low ?? []).slice(0, -1).filter((x): x is number => typeof x === "number");
     yahooCtx.set(symbol, {
       price, changePct: price && prev ? (price / prev - 1) * 100 : null,
-      high: highs.length ? Math.max(...highs) : null, low: lows.length ? Math.min(...lows) : null, at: Date.now(), bars,
+      high: highs.length ? Math.max(...highs) : null, low: lows.length ? Math.min(...lows) : null, at: Date.now(), bars, prevClose: prev,
     });
   } catch { /* context stays unknown */ }
 }
@@ -291,6 +294,11 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             for (const u of s.watchlist) {
               if (gen !== watchGen) { schedule(100); return; } // watchlist changed mid-cycle: restart with the new list
               const q = new URLSearchParams({ dteMin: String(s.dteMin), dteMax: String(s.dteMax), pmin: String(s.premiumMin), pmax: String(s.premiumMax) });
+              // Followed contracts keep updating even after their price leaves the scan range:
+              // the board's ideas + this stock's 40 strongest tracked rows.
+              const strongest = (get().snapshot?.rows ?? []).filter((r) => r.contract.underlying === u).sort((a, b) => b.early.score - a.early.score).slice(0, 40).map((r) => r.contract.id);
+              const keepIds = [...new Set([...useTopBoardStore.getState().board.entries.filter((e) => e.underlying === u).map((e) => e.id), ...strongest])].slice(0, 120);
+              if (keepIds.length) q.set("keep", keepIds.join(","));
               const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
               if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
               if (status !== 200) {
@@ -398,7 +406,32 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           }
           // Daily Top-10: real (non-TEST) data only, during US trading hours (09:30–16:00 NY).
           if (!isTest && nyMin >= 9 * 60 + 30 && nyMin <= 16 * 60) {
-            const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints });
+            // Whole-market day type: SPY / QQQ / IWM tape + breadth of the watchlist.
+            for (const ix of INDEX_SYMBOLS) if (t - (yahooCtx.get(ix)?.at ?? 0) > MARKET_INTERVAL_MS) await refreshYahoo(ix);
+            const tapeOf = (sym: string): UnderlyingTape | null => {
+              const y = yahooCtx.get(sym);
+              const sf = serverFlows[sym];
+              const lf = sf && Date.now() - sf.timestamp < 120_000 ? sf : null;
+              return y?.bars ? tapeFromBars(y.bars, lf?.lastPrice ?? null, lf ? lf.imbalance300 : null, t, nyMinutes, sameNyDay) : null;
+            };
+            const idx = INDEX_SYMBOLS.map((ix) => { const tp = tapeOf(ix); return tp ? readIndex(ix, tp, yahooCtx.get(ix)?.prevClose ?? null) : null; }).filter((x): x is NonNullable<typeof x> => x !== null);
+            const watchTapes = s.watchlist.filter((w) => !(INDEX_SYMBOLS as readonly string[]).includes(w)).map(tapeOf).filter((x): x is UnderlyingTape => x !== null);
+            const dayType = computeDayType(idx, watchTapes, t);
+            const prevKind = get().dayType?.kind;
+            set({ dayType });
+            if (dayType.kind !== prevKind && (dayType.kind === "TREND_DOWN" || dayType.kind === "TREND_UP")) {
+              if (get().soundOn) playChime("warn");
+              const title = dayType.kind === "TREND_DOWN" ? "📉 يوم هبوط عام" : "📈 يوم صعود عام";
+              notify(title, dayType.reasons.slice(0, 2).join(" · "), `regime-${dayType.kind}`, !get().soundOn);
+              if (tg.configured && useTopBoardStore.getState().telegramOn) void postJson("/api/notify/telegram", { kind: "regime", regime: { kind: dayType.kind, strength: dayType.strength, reasons: dayType.reasons.slice(0, 6) } }).catch(() => undefined);
+            }
+            const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints }).map((v) => {
+              const adj = regimeAdjust(dayType.kind, v.right);
+              if (!adj) return v;
+              const conviction = Math.max(0, Math.min(100, v.conviction + adj));
+              const verdict = adj < 0 ? (conviction < 35 ? "AVOID" : v.verdict === "READY" ? "WATCH" : v.verdict) : v.verdict;
+              return { ...v, conviction, verdict, risks: adj < 0 ? [dayType.kind === "TREND_DOWN" ? "عكس اتجاه السوق: يوم هبوط عام" : "عكس اتجاه السوق: يوم صعود عام", ...v.risks] : v.risks };
+            }).sort((a, b) => b.conviction - a.conviction);
             const tb = useTopBoardStore.getState();
             const events = tb.apply(views, t, nyTradingDate(t));
             // Entry signals for the board's ideas (when to enter / at what price).
@@ -412,9 +445,14 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               signals[e.id] = evaluateEntry({
                 right: e.right, ask: e.ask, bid: e.bid, mid: e.lastMid, entryMid: e.entryMid, plan: e.plan, checks: e.checks, buyShare: e.buyShare,
                 dte: e.dte, earningsInDays: e.earningsInDays ?? null, marketModifier: mkt ? (e.right === "call" ? mkt.callModifier : mkt.putModifier) : null,
+                dayType: dayType.kind,
               }, tape, nyMin, useTopBoardStore.getState().riskDollars, t);
             }
             const fired = useTopBoardStore.getState().applySignals(signals, t);
+            if (fired.length) {
+              if (get().soundOn) playChime("buy");
+              for (const e of fired.slice(0, 3)) notify(`🚀 ادخل · ${e.label}`, e.signal?.headline ?? e.thesis, `go-${e.id}`, !get().soundOn);
+            }
             if (fired.length && tg.configured && tb.telegramOn) {
               const go = fired.slice(0, 3).map((e) => ({
                 type: "go" as const, label: e.label, conviction: e.conviction, verdict: e.verdict, thesis: e.signal?.headline ?? e.thesis,
@@ -446,7 +484,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       };
       return {
         running: false, feedState: "idle", feedMessage: null, testMode: false, provider: null, tradeLevelAvailable: null,
-        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced",
+        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null,
         premiumMin: 0.1, premiumMax: 0.3, dteMin: 3, dteMax: 45, sortKey: "early", filters: DEFAULT_FILTERS,
         snapshot: null, alerts: [], market: null, underlyingFlows: {}, outcomes: null, lastCycleAt: null, soundOn: false,
         telegram: { configured: false, tokenSet: false, lastError: null, sent: 0 },

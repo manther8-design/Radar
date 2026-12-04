@@ -96,19 +96,19 @@ describe("top-10 board", () => {
   it("fills to 10, replaces the weakest only by a margin, and resets daily", () => {
     let s = emptyBoard("2026-12-02");
     const twelve = Array.from({ length: 12 }, (_, i) => view(`C${i}`, `S${i}`, 60 + i));
-    s = updateTopBoard(s, twelve, 1, "2026-12-02").state;
+    s = updateTopBoard(s, twelve, 1, "2026-12-02", { topN: 10 }).state;
     expect(s.entries).toHaveLength(TOP_N);
     expect(Math.min(...s.entries.map((e) => e.conviction))).toBe(62);
     // +3 over the weakest: not enough
-    let r = updateTopBoard(s, [view("N1", "NEW1", 65)], 2, "2026-12-02");
+    let r = updateTopBoard(s, [view("N1", "NEW1", 65)], 2, "2026-12-02", { topN: 10 });
     expect(r.events).toHaveLength(0);
     // +8: replaces the weakest
-    r = updateTopBoard(r.state, [view("N2", "NEW2", 70)], 3, "2026-12-02");
+    r = updateTopBoard(r.state, [view("N2", "NEW2", 70)], 3, "2026-12-02", { topN: 10 });
     expect(r.events[0].type).toBe("replaced");
     expect(r.state.entries.some((e) => e.id === "N2")).toBe(true);
     expect(r.state.removed[0].entry.conviction).toBe(62);
     // tracks performance since entry
-    r = updateTopBoard(r.state, [view("N2", "NEW2", 72, 1.5)], 4, "2026-12-02");
+    r = updateTopBoard(r.state, [view("N2", "NEW2", 72, 1.5)], 4, "2026-12-02", { topN: 10 });
     const n2 = r.state.entries.find((e) => e.id === "N2")!;
     expect(n2.entryMid).toBe(1); expect(n2.maxMid).toBe(1.5);
     // new day: archived and cleared

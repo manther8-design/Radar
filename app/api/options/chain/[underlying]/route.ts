@@ -56,7 +56,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
   });
   if (type === "call" || type === "put") q.set("contract_type", type);
   const t0 = Date.now();
+  // Contracts the client is following (Top board) always come back, even after
+  // their price left the scan range — otherwise their price would freeze.
+  const keep = new Set((sp.get("keep") ?? "").split(",").map((x) => x.trim()).filter((x) => /^O:[A-Z0-9.]{1,10}\d{6}[CP]\d{8}$/.test(x)).slice(0, 200));
   const priceFilter = (rows: OptionChainRow[]) => rows.filter((r) => {
+    if (keep.has(r.contract.id)) return true;
     const p = r.lastTrade?.price ?? (r.quote ? (r.quote.bid + r.quote.ask) / 2 : null);
     return p === null ? false : p >= pmin * 0.5 && p <= pmax * 1.5;
   });

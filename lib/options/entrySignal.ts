@@ -29,6 +29,10 @@ export interface UnderlyingTape {
   relVol15: number | null;
   /** Live equity flow imbalance (−1..1) over 5 min; null when no live prints. */
   flowImb300: number | null;
+  /** Opening range (first 15 min) and session open. */
+  orHigh?: number | null;
+  orLow?: number | null;
+  open?: number | null;
   at: number;
 }
 
@@ -46,6 +50,8 @@ export interface EntryInput {
   earningsInDays: number | null;
   /** Market regime multiplier for this direction (≥ 1 = not against). */
   marketModifier: number | null;
+  /** Whole-market day type from the index radar. */
+  dayType?: "TREND_DOWN" | "TREND_UP" | "CHOP" | "UNKNOWN";
 }
 
 export interface EntryConfirmation { key: string; label: string; ok: boolean | null }
@@ -114,7 +120,9 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   base.okCount = conf.filter((c) => c.ok === true).length;
   const known = conf.filter((c) => c.ok !== null).length;
   // Unknown items can't confirm; require 4/5, or all-but-one of what is known when data is missing.
-  const needed = Math.min(MIN_CONFIRMATIONS, Math.max(3, known - 1));
+  let needed = Math.min(MIN_CONFIRMATIONS, Math.max(3, known - 1));
+  // With the whole market moving the same way, one confirmation less is enough.
+  if ((inp.dayType === "TREND_DOWN" && !call) || (inp.dayType === "TREND_UP" && call)) needed = Math.max(3, needed - 1);
 
   // Trigger & invalidation on the underlying
   if (tape && price !== null) {
@@ -138,7 +146,11 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
 
   // Time & event blocks
   const block = (why: string) => { base.state = "BLOCKED"; base.headline = why; return base; };
-  if (nyMinute < 9 * 60 + 40) return block("أول 10 دقائق من الافتتاح — انتظر استقرار السبريد");
+  const withTrend = (inp.dayType === "TREND_DOWN" && !call) || (inp.dayType === "TREND_UP" && call);
+  const againstTrend = (inp.dayType === "TREND_DOWN" && call) || (inp.dayType === "TREND_UP" && !call);
+  if (againstTrend) return block(inp.dayType === "TREND_DOWN" ? "السوق في هبوط عام — لا كول اليوم" : "السوق في صعود عام — لا بوت اليوم");
+  // Trend days move from the open: allow entries 5 min after the bell instead of 10.
+  if (nyMinute < 9 * 60 + (withTrend ? 35 : 40)) return block(withTrend ? "أول 5 دقائق — انتظر أول شمعة" : "أول 10 دقائق من الافتتاح — انتظر استقرار السبريد");
   if (nyMinute >= 15 * 60 + 30 && inp.dte < 2) return block("آخر 30 دقيقة لعقد ينتهي خلال يومين — مخاطرة عالية");
   if (nyMinute >= 16 * 60) return block("السوق مغلق");
   if (inp.earningsInDays !== null && inp.earningsInDays >= 0 && inp.earningsInDays <= 1) return block("أرباح الشركة خلال يوم — التذبذب قد ينهار بعدها");
@@ -199,6 +211,9 @@ export function tapeFromBars(
     dayLow: Math.min(...done.map((b) => b.l)),
     relVol15: avg15 && avg15 > 0 ? vol15 / avg15 : null,
     flowImb300,
+    orHigh: sess.length >= 3 ? Math.max(...sess.slice(0, 3).map((b) => b.h)) : null,
+    orLow: sess.length >= 3 ? Math.min(...sess.slice(0, 3).map((b) => b.l)) : null,
+    open: sess[0].c > 0 ? (sess[0].h + sess[0].l + sess[0].c) / 3 : null,
     at: now,
   };
 }

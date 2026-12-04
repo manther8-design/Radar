@@ -6,7 +6,9 @@
  */
 import * as React from "react";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
-import { changePct, effective, maxGainPct, gainSinceGoPct, TOP_N, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, MAX_TOP_PREMIUM, type TopEntry } from "@/lib/options/topBoard";
+import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
+import { RegimeBanner } from "@/components/RegimeBanner";
+import { changePct, effective, maxGainPct, gainSinceGoPct, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
 import type { EntryState } from "@/lib/options/entrySignal";
 import type { CheckStatus } from "@/lib/options/analyst";
 
@@ -18,6 +20,8 @@ const SIG: Record<EntryState, { t: string; c: string }> = {
   WAIT: { t: "انتظر", c: "t10-s-wait" }, ARMED: { t: "قريبة", c: "t10-s-armed" }, GO: { t: "ادخل", c: "t10-s-go" },
   MISSED: { t: "فاتت", c: "t10-s-missed" }, BLOCKED: { t: "ممنوع الآن", c: "t10-s-blocked" },
 };
+const ago = (ms: number) => (ms < 0 ? "" : ms < 60_000 ? `${Math.round(ms / 1000)}ث` : ms < 3_600_000 ? `${Math.round(ms / 60_000)}د` : `${Math.round(ms / 3_600_000)}س`);
+type Filter = "all" | "go" | "armed" | "call" | "put";
 const sign = (x: number | null, d = 0) => (x === null ? "—" : `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`);
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
 
@@ -25,7 +29,7 @@ function Bar({ v }: { v: number }) {
   return <span className="t10-bar"><i style={{ width: `${Math.max(2, Math.min(100, v))}%` }} className={v >= 70 ? "hi" : v >= 55 ? "mid" : "lo"} /></span>;
 }
 
-function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; open: boolean; onToggle: () => void }) {
+function EntryCard({ e, rank, open, onToggle, now }: { e: TopEntry; rank: number; open: boolean; onToggle: () => void; now: number }) {
   const ch = changePct(e), mx = maxGainPct(e);
   const v = VERDICT[e.verdict];
   const trend = e.conviction - e.convictionAtAdd;
@@ -41,7 +45,10 @@ function EntryCard({ e, rank, open, onToggle }: { e: TopEntry; rank: number; ope
           <span className={ch !== null && ch >= 0 ? "co-call" : "co-put"}>{sign(ch)}</span>
           <small>أعلى {sign(mx)}</small>
         </span>
-        <span className="t10-time">{hhmm(e.addedAt)}</span>
+        <span className="t10-time" title={`آخر تحديث للسعر ${hhmm(e.updatedAt)} NY`}>
+          {e.lastMid !== null ? <b>{e.lastMid.toFixed(2)}</b> : "—"}<small>{e.lastMid !== null ? ` ${Math.round(e.lastMid * 100)}$` : ""}</small>
+          <small className={now - e.updatedAt > 180_000 ? "t10-stale" : ""}>{ago(now - e.updatedAt)}</small>
+        </span>
       </button>
       <div className="t10-thesis">{e.thesis}</div>
       {e.signal ? <div className={`t10-sigline ${SIG[e.signal.state].c}`}>{e.signal.state === "GO" ? "🚀 " : ""}{e.signal.headline}{e.goAt ? <small> · أول إشارة {hhmm(e.goAt)} عند {e.goAsk ?? "—"} → الآن {sign(gainSinceGoPct(e))}</small> : null}</div> : null}
@@ -112,9 +119,21 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
   const riskDollars = useTopBoardStore((s) => s.riskDollars);
   const setRiskDollars = useTopBoardStore((s) => s.setRiskDollars);
   const [open, setOpen] = React.useState<string | null>(null);
+  const topN = useTopBoardStore((s) => s.topN);
+  const setTopN = useTopBoardStore((s) => s.setTopN);
+  const maxPremium = useTopBoardStore((s) => s.maxPremium);
+  const setMaxPremium = useTopBoardStore((s) => s.setMaxPremium);
+  const scanMax = useOptionsHunterStore((s) => s.premiumMax);
+  const [priceText, setPriceText] = React.useState("");
+  React.useEffect(() => { setPriceText(String(maxPremium)); }, [maxPremium]);
+  const [filter, setFilter] = React.useState<Filter>("all");
+  const [now, setNow] = React.useState(0);
+  React.useEffect(() => { setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(id); }, []);
   const [showOut, setShowOut] = React.useState(false);
   const [showArchive, setShowArchive] = React.useState(false);
-  const entries = board.entries;
+  const all = board.entries;
+  const entries = all.filter((e) => filter === "all" ? true : filter === "go" ? e.signal?.state === "GO" : filter === "armed" ? e.signal?.state === "ARMED" : e.right === filter);
+  const counts = { go: all.filter((e) => e.signal?.state === "GO").length, armed: all.filter((e) => e.signal?.state === "ARMED").length, call: all.filter((e) => e.right === "call").length, put: all.filter((e) => e.right === "put").length };
   const avgCh = (() => {
     const xs = entries.map(changePct).filter((x): x is number => x !== null);
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
@@ -124,25 +143,34 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
     <div className="t10">
       <div className="t10-top">
         <div>
-          <b>🏆 أقوى {TOP_N} فرص اليوم</b> <span className="t10-date">{board.date || "—"}</span>
+          <b>🏆 أقوى {topN} فرصة اليوم</b> <small className="t10-date">({all.length}/{topN})</small> <span className="t10-date">{board.date || "—"}</span>
           <p className="t10-help">
             المحلل يفحص كل عقد بسبعة أسئلة (مال جديد؟ شراء أم بيع؟ السهم يؤكد؟ قابل للتداول؟ الحركة واقعية؟ التوقيت؟ المخاطر؟)،
-            ويختار أفضل عقد لكل سهم واتجاه بسعر لا يزيد عن ${MAX_TOP_PREMIUM} ({MAX_TOP_PREMIUM * 100}$ للعقد). تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
+            ويختار أفضل العقود بسعر لا يزيد عن ${maxPremium} ({Math.round(maxPremium * 100)}$ للعقد). تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
             «ادخل» تظهر فقط عندما يكسر السهم مستوى الدخول مع 4 من 5 تأكيدات وعائد/مخاطرة 1.6+.
           </p>
         </div>
         <div className="t10-actions">
           {avgCh !== null ? <span title="متوسط أداء العقود منذ دخولها">متوسط الأداء <b className={avgCh >= 0 ? "co-call" : "co-put"}>{sign(avgCh, 1)}</b></span> : null}
+          <label>عدد الفرص<select value={topN} onChange={(e) => setTopN(Number(e.target.value))}>{[10, 20, 30, 50].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label title="أقصى سعر للعقد (للسهم الواحد) — العقد = السعر × 100">أقصى سعر $<input className="t10-risk" type="number" min={0.05} step={0.05} value={priceText} onChange={(e) => setPriceText(e.target.value)} onBlur={() => setMaxPremium(Number(priceText))} onKeyDown={(e) => { if (e.key === "Enter") setMaxPremium(Number(priceText)); }} /> <small>= {Math.round(maxPremium * 100)}$/عقد</small></label>
           <label title="المبلغ الذي تقبل خسارته في الصفقة الواحدة — يُحسب منه عدد العقود">مخاطرة الصفقة $<input className="t10-risk" type="number" min={10} step={10} value={riskDollars} onChange={(e) => setRiskDollars(Number(e.target.value))} /></label>
           <label><input type="checkbox" checked={telegramOn} onChange={(e) => setTelegram(e.target.checked)} /> Telegram</label>
         </div>
+      </div>
+      <RegimeBanner />
+      {scanMax * 1.5 < maxPremium ? <div className="t10-note">نطاق سعر الماسح (حتى ${scanMax}) أضيق من أقصى سعر للقائمة (${maxPremium}) — وسّع «نطاق السعر» أعلى الماسح ليرى عقوداً حتى ${maxPremium}.</div> : null}
+      <div className="t10-filters">
+        {([["all", `الكل ${all.length}`], ["go", `🚀 ادخل ${counts.go}`], ["armed", `قريبة ${counts.armed}`], ["call", `كول ${counts.call}`], ["put", `بوت ${counts.put}`]] as Array<[Filter, string]>).map(([k, l]) => (
+          <button key={k} type="button" className={filter === k ? "is-on" : ""} onClick={() => setFilter(k)}>{l}</button>
+        ))}
       </div>
       {testMode ? <div className="t10-note">البيانات الحالية TEST (متأخرة/تقديرية) — القائمة تُبنى من البيانات الحية فقط.</div> : null}
       {entries.length === 0 ? (
         <div className="t10-empty">لا توجد فرص بقوة {MIN_CONVICTION_TO_ENTER}+ بعد. القائمة تُبنى أثناء جلسة السوق (9:30–16:00 نيويورك) وتُحفظ طوال اليوم.</div>
       ) : (
         <div className="t10-list-wrap">
-          {entries.map((e, i) => <EntryCard key={e.id} e={e} rank={i + 1} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />)}
+          {entries.map((e, i) => <EntryCard key={e.id} e={e} now={now} rank={all.indexOf(e) + 1} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />)}
         </div>
       )}
       <div className="t10-foot">

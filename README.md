@@ -189,3 +189,9 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 ## v3.9.0
 - Entry signal for each Top-10 idea: WAIT / ARMED / GO / MISSED / BLOCKED with an underlying trigger (VWAP reclaim, 15-min / day breakout), 5 confirmations (4 needed), max entry price (no chasing), reward:risk ≥ 1.6, time/earnings blocks and position sizing from a dollar risk per trade. First GO is recorded and sent to Telegram; performance since the signal is tracked.
 - Top-10 budget cap: contracts above $2.00 ($200) never enter.
+
+## v4.0.0
+- Top board: 10/20/30/50 ideas (default 50), max contract price setting (default $2 = $200), filters (GO / ARMED / calls / puts), live price + $/contract + update age.
+- Fix: followed contracts no longer freeze when their price leaves the scan range (keep= ids on chain requests).
+- Market day-type radar (SPY/QQQ/IWM + breadth): trend-down / trend-up / chop banner; blocks counter-trend entries, boosts with-trend ones, earlier entries on trend days; sound + notification + Telegram.
+- GO signals: chime + browser notification + Telegram.
