@@ -2031,3 +2031,11 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .pe-sym{font-weight:700;direction:ltr;text-align:right;font-size:14px}
 .pe-open{border-inline-start-color:#f0b90b}.pe-win{border-inline-start-color:#35d49a}.pe-loss{border-inline-start-color:#f6465d}.pe-time{border-inline-start-color:#8a8f98}
 @keyframes pe-in{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}
+.pp-sec{background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.pp-sec h4{margin:0;font-size:13px;color:#f0b90b;display:flex;gap:12px;align-items:center}
+.pp-cmp{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.pp-t2{width:100%;border-collapse:collapse;font-size:12px}
+.pp-t2 th,.pp-t2 td{padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.06);text-align:right;vertical-align:top}
+.pp-t2 small{color:var(--text-muted,#8a8f98)}
+.pp-ul{margin:0;padding-inline-start:18px;font-size:12px;line-height:1.8}
+.pp-tog{font-size:11.5px;color:#d6d9de;font-weight:400}

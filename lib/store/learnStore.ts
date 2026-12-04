@@ -8,7 +8,27 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { safeLocalStorage } from "@/lib/store/safeStorage";
 import { openPaperTrade, updatePaperTrade, returnPct, type PaperFeatures, type PaperTrade } from "@/lib/options/paperSim";
 import { confirmOi, newOiWatch, type OiWatch } from "@/lib/options/oiConfirm";
-import { buildModel, type LearnedModel } from "@/lib/options/learning";
+import { buildModel, FEATURE_AR, type LearnedModel } from "@/lib/options/learning";
+import { describeExit, BUCKET_AR, type ExitParams } from "@/lib/options/tuning";
+
+export interface JournalEntry { at: number; text: string }
+
+/** Human-readable changes between two models (for the learning journal). */
+function diffModels(a: LearnedModel, b: LearnedModel, now: number): JournalEntry[] {
+  const out: JournalEntry[] = [];
+  if (!a.ready && b.ready) out.push({ at: now, text: `بدأ التعلّم: ${b.total} صفقة مغلقة، نسبة النجاح الأساسية ${Math.round(b.baseWinRate * 100)}%` });
+  const ak = new Set(a.blocks.map((x) => x.feature + "|" + x.value));
+  const bk = new Set(b.blocks.map((x) => x.feature + "|" + x.value));
+  for (const x of b.blocks) if (!ak.has(x.feature + "|" + x.value)) out.push({ at: now, text: `⛔ ظرف خاسر جديد: ${x.text}` });
+  for (const x of a.blocks) if (!bk.has(x.feature + "|" + x.value)) out.push({ at: now, text: `✅ رُفع المنع عن: ${FEATURE_AR[x.feature] ?? x.feature} «${x.value}» (تحسنت النتائج)` });
+  for (const c of b.checkWeights) {
+    const prev = a.checkWeights.find((x) => x.key === c.key);
+    if (c.edge !== null && prev?.edge !== null && prev?.edge !== undefined && Math.sign(c.edge) !== Math.sign(prev.edge) && Math.abs(c.edge) >= 0.1) {
+      out.push({ at: now, text: `${FEATURE_AR["check:" + c.key]}: صار ${c.edge > 0 ? "يميّز الرابحة" : "لا يميّز الرابحة"} (${c.edge > 0 ? "+" : ""}${Math.round(c.edge * 100)} نقطة)` });
+    }
+  }
+  return out;
+}
 
 const MAX_TRADES = 1000;
 const MAX_WATCH = 800;
@@ -27,7 +47,7 @@ interface LearnState {
   oiWatch: OiWatch[];
   /** Derived; rebuilt when trades close. */
   model: LearnedModel;
-  openTrade: (x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures }) => PaperTrade | null;
+  openTrade: (x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board"; maxHoldMin?: number | null }) => PaperTrade | null;
   updateTrades: (quotes: Record<string, { bid: number | null; mid: number | null }>, now: number, today: string, nyMinute: number) => PaperTrade[];
   watchOi: (items: Array<{ contractId: string; underlying: string; label: string; date: string; oi: number; volume: number }>) => void;
   updateOi: (data: Record<string, { oi: number | null; volume: number | null }>, today: string) => OiWatch[];
@@ -36,6 +56,14 @@ interface LearnState {
   oiVerdictFor: (contractId: string) => OiWatch | null;
   resetTrades: () => void;
   rebuildModel: () => void;
+  /** Applied exit rules per bucket ("all", "premium:…", "dte:…"). */
+  exitParams: Record<string, ExitParams>;
+  applyExit: (bucket: string, p: ExitParams) => void;
+  clearExit: (bucket: string) => void;
+  /** Use learned "losing condition" blocks for entries. */
+  autoBlock: boolean;
+  setAutoBlock: (on: boolean) => void;
+  journal: JournalEntry[];
 }
 
 const emptyModel = (): LearnedModel => buildModel([]);
@@ -47,14 +75,23 @@ export const useLearnStore = create<LearnState>()(
       oiWatch: [],
       events: [],
       alertsOn: true,
+      exitParams: {},
+      autoBlock: true,
+      journal: [],
+      applyExit: (bucket, p) => set({ exitParams: { ...get().exitParams, [bucket]: p }, journal: [{ at: Date.now(), text: `🔧 طُبّق خروج جديد لـ ${BUCKET_AR(bucket)}: ${describeExit(p)}` }, ...get().journal].slice(0, 100) }),
+      clearExit: (bucket) => { const e = { ...get().exitParams }; delete e[bucket]; set({ exitParams: e, journal: [{ at: Date.now(), text: `↩️ رجوع للخروج الافتراضي لـ ${BUCKET_AR(bucket)}` }, ...get().journal].slice(0, 100) }); },
+      setAutoBlock: (on) => set({ autoBlock: on }),
       setAlertsOn: (on) => set({ alertsOn: on }),
       dismissEvent: (id) => set({ events: get().events.filter((e) => e.id !== id) }),
       model: emptyModel(),
       openTrade: (x) => {
-        const open = get().trades.some((t) => t.contractId === x.contractId && t.status === "OPEN");
+        const src = x.source ?? "go";
+        const open = get().trades.some((t) => t.contractId === x.contractId && t.status === "OPEN" && (t.source ?? "go") === src);
         if (open) return null;
         const tr = openPaperTrade(x);
-        const trades = [tr, ...get().trades].slice(0, MAX_TRADES);
+        // Keep price paths only for the most recent 300 trades (storage budget).
+        const trades = [tr, ...get().trades].slice(0, MAX_TRADES).map((t, i) => (i >= 300 && t.path ? { ...t, path: undefined } : t));
+        if (src !== "go") { set({ trades }); return tr; }
         const ev: PaperEvent = { id: `open|${tr.id}`, type: "open", label: tr.label, entry: tr.entry, exit: null, pct: null, stop: tr.stop, target: tr.target, at: x.now };
         set({ trades, events: [ev, ...get().events].slice(0, 20) });
         return tr;
@@ -62,15 +99,17 @@ export const useLearnStore = create<LearnState>()(
       updateTrades: (quotes, now, today, nyMinute) => {
         const closed: PaperTrade[] = [];
         const trades = get().trades.map((t) => {
-          if (t.status !== "OPEN") return t;
           const q = quotes[t.contractId];
+          if (t.status !== "OPEN") return q && t.shadowUntil && now <= t.shadowUntil ? updatePaperTrade(t, q.bid, now, today, nyMinute, q.mid) : t;
           const n = updatePaperTrade(t, q ? q.bid : null, now, today, nyMinute, q ? q.mid : null);
-          if (n.status !== "OPEN") closed.push(n);
+          if (n.status !== "OPEN" && (n.source ?? "go") === "go") closed.push(n);
           return n;
         });
         if (!closed.length) { set({ trades }); return closed; }
         const evs: PaperEvent[] = closed.map((c) => ({ id: `close|${c.id}`, type: c.status === "WIN" ? "win" : c.status === "LOSS" ? "loss" : "time", label: c.label, entry: c.entry, exit: c.exit, pct: returnPct(c), stop: c.stop, target: c.target, at: now }));
-        set({ trades, model: buildModel(trades), events: [...evs, ...get().events].slice(0, 20) });
+        const model = buildModel(trades);
+        const j = diffModels(get().model, model, now);
+        set({ trades, model, events: [...evs, ...get().events].slice(0, 20), journal: [...j, ...get().journal].slice(0, 100) });
         return closed;
       },
       watchOi: (items) => {
@@ -99,7 +138,7 @@ export const useLearnStore = create<LearnState>()(
         return confirmed;
       },
       followIds: () => [
-        ...get().trades.filter((t) => t.status === "OPEN").map((t) => t.contractId),
+        ...get().trades.filter((t) => t.status === "OPEN" || (t.shadowUntil !== undefined && Date.now() <= t.shadowUntil && !!t.path)).map((t) => t.contractId),
         ...get().oiWatch.filter((w) => w.verdict === "PENDING").map((w) => w.contractId),
       ],
       oiVerdictFor: (id) => get().oiWatch.find((w) => w.contractId === id && w.verdict !== "PENDING") ?? null,
@@ -111,7 +150,7 @@ export const useLearnStore = create<LearnState>()(
       version: 1,
       storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
-      partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn }),
+      partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn, exitParams: s.exitParams, autoBlock: s.autoBlock, journal: s.journal }),
     },
   ),
 );

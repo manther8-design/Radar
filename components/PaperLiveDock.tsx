@@ -67,7 +67,7 @@ export function PaperLiveDock() {
     for (const e of events) if (now - e.at > EVENT_MS) dismiss(e.id);
   }, [now, events, dismiss]);
 
-  const openTrades = trades.filter((t) => t.status === "OPEN");
+  const openTrades = trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === "go");
   const pls = openTrades.map(livePnl).filter((x): x is NonNullable<typeof x> => x !== null);
   const totalUsd = pls.reduce((s, p) => s + p.dollars, 0);
   const avgPct = pls.length ? pls.reduce((s, p) => s + p.pct, 0) / pls.length : null;

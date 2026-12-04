@@ -64,9 +64,9 @@ describe("OI confirmation & learning", () => {
   it("learns bounded lifts only after enough trades", () => {
     const mk = (hour: string, win: boolean, i: number) => ({ ...openPaperTrade({ contractId: `c${i}`, label: "x", ask: 0.5, stop: 0.25, target: 1, expiration: "2026-12-18", now: i, date: "2026-12-07", features: F({ hour }) }), status: (win ? "WIN" : "LOSS") as "WIN" | "LOSS", exit: win ? 1 : 0.25, exitAt: i + 1 });
     const few = Array.from({ length: 10 }, (_, i) => mk("10", true, i));
-    expect(buildModel(few).ready).toBe(false);
+    expect(buildModel(few, 1000).ready).toBe(false);
     const trades = [...Array.from({ length: 20 }, (_, i) => mk("10", i < 16, i)), ...Array.from({ length: 20 }, (_, i) => mk("15", i < 4, 100 + i))];
-    const m = buildModel(trades);
+    const m = buildModel(trades, 1000);
     expect(m.total).toBeGreaterThanOrEqual(MIN_TOTAL);
     expect(m.lifts.hour["10"].lift).toBeGreaterThan(0.1);
     expect(m.lifts.hour["15"].lift).toBeLessThan(-0.1);

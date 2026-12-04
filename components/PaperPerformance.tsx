@@ -7,11 +7,14 @@
 import * as React from "react";
 import { useLearnStore } from "@/lib/store/learnStore";
 import { paperStats, returnPct, livePnl, type BucketStat } from "@/lib/options/paperSim";
-import { MIN_TOTAL, FEATURE_AR, type LearnedModel } from "@/lib/options/learning";
+import { MIN_TOTAL, FEATURE_AR, VALUE_AR, BLOCK_MIN, type LearnedModel } from "@/lib/options/learning";
+import { tuneAll, describeExit, BUCKET_AR, MIN_TUNE_TRADES, type ExitParams } from "@/lib/options/tuning";
+import type { JournalEntry } from "@/lib/store/learnStore";
 import type { PaperTrade } from "@/lib/options/paperSim";
 import type { OiWatch } from "@/lib/options/oiConfirm";
 import { OI_VERDICT_AR } from "@/lib/options/oiConfirm";
 
+const STOPS_TEXT = "80 تركيبة (وقف × هدف × وقت خروج)";
 const pct = (x: number, d = 0) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
 const hhmm = (ms: number) => new Date(ms).toLocaleString("en-GB", { timeZone: "America/New_York", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -41,9 +44,19 @@ export function PaperPerformance() {
   const model: LearnedModel = useLearnStore((s) => s.model);
   const oiWatch: OiWatch[] = useLearnStore((s) => s.oiWatch);
   const reset = useLearnStore((s) => s.resetTrades);
+  const exitParams: Record<string, ExitParams> = useLearnStore((s) => s.exitParams);
+  const applyExit = useLearnStore((s) => s.applyExit);
+  const clearExit = useLearnStore((s) => s.clearExit);
+  const autoBlock: boolean = useLearnStore((s) => s.autoBlock);
+  const setAutoBlock = useLearnStore((s) => s.setAutoBlock);
+  const journal: JournalEntry[] = useLearnStore((s) => s.journal);
   const st = React.useMemo(() => paperStats(trades), [trades]);
-  const open = trades.filter((t) => t.status === "OPEN");
-  const recent = trades.filter((t) => t.status !== "OPEN").slice(0, 30);
+  const boardSt = React.useMemo(() => paperStats(trades.filter((t) => t.source === "board").map((t) => ({ ...t, source: "go" as const }))), [trades]);
+  const tuning = React.useMemo(() => tuneAll(trades, exitParams), [trades, exitParams]);
+  const withPaths = trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN" && (t.path?.length ?? 0) >= 3).length;
+  const goTrades = trades.filter((t) => (t.source ?? "go") === "go");
+  const open = goTrades.filter((t) => t.status === "OPEN");
+  const recent = goTrades.filter((t) => t.status !== "OPEN").slice(0, 30);
   const oiDone = oiWatch.filter((w) => w.verdict !== "PENDING").slice(0, 30);
   const oiShare = oiDone.length ? oiDone.filter((w) => w.verdict === "OPENED").length / oiDone.length : null;
   const dayAr = (k: string) => (k === "TREND_DOWN" ? "هبوط عام" : k === "TREND_UP" ? "صعود عام" : k === "CHOP" ? "متذبذب" : "غير معروف");
@@ -69,11 +82,67 @@ export function PaperPerformance() {
           <h4>ماذا تعلّم الرادار</h4>
           <ul>
             {Object.entries(model.lifts).flatMap(([f, m]: [string, Record<string, { lift: number; n: number }>]) => Object.entries(m).filter(([, v]) => Math.abs(v.lift) >= 0.05).map(([k, v]) => (
-              <li key={f + k} className={v.lift > 0 ? "co-call" : "co-put"}>{FEATURE_AR[f] ?? f} «{f === "dayType" ? dayAr(k) : k}»: {v.lift > 0 ? "+" : ""}{Math.round(v.lift * 100)} نقطة نجاح ({v.n} صفقة)</li>
+              <li key={f + k} className={v.lift > 0 ? "co-call" : "co-put"}>{FEATURE_AR[f] ?? f} «{VALUE_AR(k)}»: {v.lift > 0 ? "+" : ""}{Math.round(v.lift * 100)} نقطة نجاح ({v.n} صفقة)</li>
             )))}
           </ul>
           <h4>معايرة القوة (نسبة النجاح الفعلية)</h4>
           <div className="pp-cal">{(Object.entries(model.calibration) as Array<[string, { n: number; winRate: number }]>).sort((a, b) => b[0].localeCompare(a[0])).map(([b, c]) => <span key={b}>قوة {b}: <b>{Math.round(c.winRate * 100)}%</b> <small>({c.n})</small></span>)}</div>
+        </div>
+      ) : null}
+
+      <div className="pp-sec">
+        <h4>هل إشارة «ادخل» تضيف قيمة؟</h4>
+        <p className="pp-help">مقارنة صفقات الإشارة مع الدخول الآلي في كل فرصة لحظة دخولها القائمة (بدون انتظار إشارة).</p>
+        <div className="pp-cmp">
+          <span>بإشارة «ادخل»: <b>{st.closed}</b> صفقة · نجاح <b>{st.closed ? Math.round(st.winRate * 100) + "%" : "—"}</b> · متوسط <b>{st.closed ? pct(st.avgReturn, 1) : "—"}</b></span>
+          <span>كل فرص القائمة: <b>{boardSt.closed}</b> صفقة · نجاح <b>{boardSt.closed ? Math.round(boardSt.winRate * 100) + "%" : "—"}</b> · متوسط <b>{boardSt.closed ? pct(boardSt.avgReturn, 1) : "—"}</b></span>
+          {st.closed >= 15 && boardSt.closed >= 15 ? <b className={st.avgReturn > boardSt.avgReturn ? "co-call" : "co-put"}>{st.avgReturn > boardSt.avgReturn ? `الإشارة تضيف ${pct(st.avgReturn - boardSt.avgReturn, 1)} للصفقة` : "الإشارة لا تضيف قيمة حتى الآن — قد تكون شروطها متشددة"}</b> : <small>المقارنة تصبح مفيدة بعد 15 صفقة في كل جهة</small>}
+        </div>
+      </div>
+
+      <div className="pp-sec">
+        <h4>ضبط الوقف والهدف من الواقع</h4>
+        <p className="pp-help">كل صفقة تحفظ مسار سعرها حتى بعد الخروج (4 أيام)، فيُعاد تشغيل {STOPS_TEXT} على ما حدث فعلاً. يظهر الاقتراح بعد {MIN_TUNE_TRADES} صفقة بمسار (الآن {withPaths}) وإذا حسّن متوسط العائد {"≥"} 5 نقاط.</p>
+        {tuning.length ? (
+          <table className="pp-t2"><thead><tr><th>الفئة</th><th>صفقات</th><th>الحالي</th><th>الأفضل</th><th>الفرق</th><th></th></tr></thead><tbody>
+            {tuning.map((r) => (
+              <tr key={r.bucket}>
+                <td>{BUCKET_AR(r.bucket)}</td><td>{r.n}</td>
+                <td>{describeExit(r.current.params)}<br /><small>متوسط {pct(r.current.expectancy, 1)} · نجاح {Math.round(r.current.winRate * 100)}%</small></td>
+                <td>{describeExit(r.best.params)}<br /><small>متوسط {pct(r.best.expectancy, 1)} · نجاح {Math.round(r.best.winRate * 100)}%</small></td>
+                <td className={r.gain > 0 ? "co-call" : ""}>{r.gain > 0 ? pct(r.gain, 1) : "—"}</td>
+                <td>{r.suggest ? <button type="button" className="cor-btn" onClick={() => applyExit(r.bucket, r.best.params)}>طبّق</button> : exitParams[r.bucket] ? <button type="button" className="cor-btn" onClick={() => clearExit(r.bucket)}>افتراضي</button> : <small>لا تغيير</small>}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        ) : <small className="pp-help">لا توجد بيانات كافية بعد.</small>}
+        {Object.keys(exitParams).length ? <div className="pp-cal">{Object.entries(exitParams).map(([k, p]) => <span key={k}>مطبّق — {BUCKET_AR(k)}: <b>{describeExit(p)}</b> <button type="button" className="rg-toggle" onClick={() => clearExit(k)}>إلغاء</button></span>)}</div> : null}
+      </div>
+
+      {model.ready ? (
+        <div className="pp-sec">
+          <h4>أوزان أسئلة المحلل (أيها يصنع الفرق فعلاً)</h4>
+          <table className="pp-t2"><thead><tr><th>السؤال</th><th>نجاح إذا تحقق</th><th>نجاح إذا لم يتحقق</th><th>الفرق</th></tr></thead><tbody>
+            {model.checkWeights.map((c) => (
+              <tr key={c.key}><td>{FEATURE_AR["check:" + c.key]?.replace("سؤال: ", "")}</td>
+                <td>{c.whenPass !== null ? Math.round(c.whenPass * 100) + "%" : "—"}</td><td>{c.whenNot !== null ? Math.round(c.whenNot * 100) + "%" : "—"}</td>
+                <td className={(c.edge ?? 0) > 0.05 ? "co-call" : (c.edge ?? 0) < -0.05 ? "co-put" : ""}>{c.edge !== null ? `${c.edge > 0 ? "+" : ""}${Math.round(c.edge * 100)}` : "—"}</td></tr>
+            ))}
+          </tbody></table>
+          <small className="pp-help">الفرق الموجب = السؤال يميّز الصفقات الرابحة، فيرفع التعلّم وزنه تلقائياً؛ السالب أو القريب من صفر = لا يفيد.</small>
+        </div>
+      ) : null}
+
+      <div className="pp-sec">
+        <h4>ظروف خاسرة تُمنع تلقائياً <label className="pp-tog"><input type="checkbox" checked={autoBlock} onChange={(e) => setAutoBlock(e.target.checked)} /> تفعيل المنع</label></h4>
+        {model.blocks.length ? <ul className="pp-ul">{model.blocks.map((b) => <li key={b.feature + b.value} className="co-put">{b.text}</li>)}</ul>
+          : <small className="pp-help">لا يوجد ظرف خاسر مؤكد بعد (يحتاج {BLOCK_MIN} صفقة على الأقل في الظرف، ونجاحاً أقل من المعدل بـ 20 نقطة، ومتوسط خسارة 10% أو أكثر).</small>}
+      </div>
+
+      {journal.length ? (
+        <div className="pp-sec">
+          <h4>سجل التعلّم</h4>
+          <ul className="pp-ul">{journal.slice(0, 20).map((j, i) => <li key={i}><small>{hhmm(j.at)}</small> {j.text}</li>)}</ul>
         </div>
       ) : null}
 

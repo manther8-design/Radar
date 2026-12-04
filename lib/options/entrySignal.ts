@@ -60,6 +60,10 @@ export interface EntryInput {
   learnedNote?: string | null;
   /** Extra context notes (GEX levels, catalysts). */
   extraNotes?: string[];
+  /** Learned exit rule (stop as loss fraction, target multiple). */
+  exit?: { stopFrac: number; targetMult: number } | null;
+  /** Learned losing condition → block entries. */
+  learnedBlock?: string | null;
 }
 
 export interface EntryConfirmation { key: string; label: string; ok: boolean | null }
@@ -103,8 +107,10 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   const ask = inp.ask ?? inp.mid;
   const anchor = inp.entryMid ?? inp.mid;
   const maxEntry = anchor ? r2(Math.max(anchor * MAX_CHASE, inp.plan?.entryHi ?? 0)) : null;
-  const stop = anchor ? r2(anchor * (inp.dte < 7 ? 0.6 : 0.5)) : null;
-  const target = anchor ? r2(anchor * 2) : null;
+  const stopFrac = inp.exit?.stopFrac ?? (inp.dte < 7 ? 0.4 : 0.5);
+  const targetMult = inp.exit?.targetMult ?? 2;
+  const stop = anchor ? r2(anchor * (1 - stopFrac)) : null;
+  const target = anchor ? r2(anchor * targetMult) : null;
   const rr = ask && stop !== null && target !== null && ask > stop ? (target - ask) / (ask - stop) : null;
   Object.assign(base, { maxEntry, stop, target, rr: rr !== null ? r2(rr) : null });
   if (ask && stop !== null && ask > stop) {
@@ -158,6 +164,7 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   if (sess === "CLOSED" || sess === "POST") return block("السوق مغلق");
   if (sess === "GAP") return block("توقف 9:25–9:30 — الخيارات لا تتداول، انتظر الافتتاح");
   if (inp.eventBlock) return block(inp.eventBlock);
+  if (inp.learnedBlock) return block(`التعلّم من النتائج: ${inp.learnedBlock}`);
   if (sess === "PRE") {
     if (nyMinute < 7 * 60 + 40) return block("أول 10 دقائق من جلسة ما قبل الافتتاح");
     const spr = inp.ask && inp.bid && inp.ask > 0 ? ((inp.ask - inp.bid) / ((inp.ask + inp.bid) / 2)) * 100 : null;

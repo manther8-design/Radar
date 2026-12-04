@@ -46,6 +46,33 @@ export interface PaperTrade {
   minBid?: number | null;
   lastAt: number;
   features: PaperFeatures;
+  /** "go" = entered on a GO signal · "board" = shadow of a board idea that may never have signalled. */
+  source?: "go" | "board";
+  /** Compact bid path: [minutes since entry, bid]. Keeps recording after exit until shadowUntil. */
+  path?: Array<[number, number]>;
+  /** Keep following the contract after exit (for "what if" replays) until this time. */
+  shadowUntil?: number;
+  /** Optional time stop in minutes (from tuning); default = 3 trading days. */
+  maxHoldMin?: number | null;
+}
+
+export const SHADOW_MS = 4 * 86_400_000;
+export const MAX_PATH_POINTS = 120;
+
+/** Append a path point when time moved ≥ 2 min or the bid moved ≥ 3 %; thin the middle when full. */
+export function appendPath(path: Array<[number, number]> | undefined, minutes: number, bid: number): Array<[number, number]> {
+  const p = path ? [...path] : [];
+  const last = p[p.length - 1];
+  const b = Math.round(bid * 100) / 100, m = Math.round(minutes);
+  if (last && m - last[0] < 2 && Math.abs(b - last[1]) < Math.max(0.01, last[1] * 0.03)) return p;
+  if (last && last[0] === m) p[p.length - 1] = [m, b]; else p.push([m, b]);
+  if (p.length > MAX_PATH_POINTS) {
+    const keep: Array<[number, number]> = [p[0]];
+    for (let i = 1; i < p.length - 1; i++) if (i % 2 === 0) keep.push(p[i]);
+    keep.push(p[p.length - 1]);
+    return keep;
+  }
+  return p;
 }
 
 export const MAX_HOLD_TRADING_DAYS = 3;
@@ -53,11 +80,12 @@ export const MAX_HOLD_TRADING_DAYS = 3;
 export const dteBucket = (d: number): PaperFeatures["dteBucket"] => (d <= 2 ? "0-2" : d <= 7 ? "3-7" : d <= 21 ? "8-21" : "22+");
 export const premiumBucket = (p: number): PaperFeatures["premiumBucket"] => (p < 0.5 ? "<0.5" : p < 1 ? "0.5-1" : p < 2 ? "1-2" : "2+");
 
-export function openPaperTrade(x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures }): PaperTrade {
+export function openPaperTrade(x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board"; maxHoldMin?: number | null }): PaperTrade {
   return {
     id: `${x.contractId}|${x.now}`, contractId: x.contractId, label: x.label, entryAt: x.now, entryDate: x.date,
     entry: x.ask, stop: x.stop, target: x.target, expiration: x.expiration, status: "OPEN",
     exitAt: null, exit: null, maxBid: 0, lastBid: null, lastAt: x.now, features: x.features,
+    source: x.source ?? "go", path: [], shadowUntil: x.now + SHADOW_MS, maxHoldMin: x.maxHoldMin ?? null,
   };
 }
 
@@ -80,13 +108,21 @@ export function tradingDaysBetween(fromDate: string, toDate: string): number {
  * `nyMinute` the NY time; time exits happen at/after 15:50.
  */
 export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number, today: string, nyMinute: number, mid: number | null = null): PaperTrade {
-  if (t.status !== "OPEN") return t;
+  if (t.status !== "OPEN") {
+    // Closed: keep recording the path for counterfactual replays (shadow window).
+    if (bid !== null && bid >= 0 && t.shadowUntil && now <= t.shadowUntil) return { ...t, path: appendPath(t.path, (now - t.entryAt) / 60_000, bid) };
+    return t;
+  }
   const next: PaperTrade = { ...t };
+  if (bid !== null && bid >= 0) next.path = appendPath(t.path, (now - t.entryAt) / 60_000, bid);
   if (mid !== null && mid > 0) next.lastMid = mid;
   if (bid !== null && bid >= 0) {
     next.lastBid = bid; next.lastAt = now; next.maxBid = Math.max(t.maxBid, bid); next.minBid = Math.min(t.minBid ?? bid, bid);
     if (bid >= t.target) return { ...next, status: "WIN", exit: t.target, exitAt: now };
     if (bid <= t.stop) return { ...next, status: "LOSS", exit: bid, exitAt: now };
+  }
+  if (t.maxHoldMin && now - t.entryAt >= t.maxHoldMin * 60_000) {
+    return { ...next, status: "TIME", exit: next.lastBid ?? 0, exitAt: now };
   }
   const held = tradingDaysBetween(t.entryDate, today);
   const expiresToday = t.expiration <= today;
@@ -119,7 +155,8 @@ function bucket(trades: PaperTrade[], keyOf: (t: PaperTrade) => string): BucketS
 
 export const convictionBand = (c: number) => (c >= 80 ? "80+" : c >= 70 ? "70-79" : c >= 60 ? "60-69" : "<60");
 
-export function paperStats(trades: PaperTrade[]): PaperStats {
+export function paperStats(all: PaperTrade[]): PaperStats {
+  const trades = all.filter((t) => (t.source ?? "go") === "go");
   const closed = trades.filter((t) => t.status !== "OPEN");
   const wins = closed.filter(win).length;
   const rets = closed.map((t) => returnPct(t) ?? 0);

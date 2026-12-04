@@ -213,3 +213,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 - Live paper-trade dock (bottom-left, every screen): each automatic (simulated) entry with live P&L at the bid (% and $ per contract), stop→target progress bar, time held, stale-price warning, totals.
 - On-screen alerts (+ sound, browser notification, Telegram) when a simulated trade opens, hits target, hits stop or exits on time; toggle in the dock.
 - Performance tab: live P&L for open trades and a small-sample warning below 30 trades.
+
+## v4.3.0
+- Deeper learning: price paths + 4-day shadow tracking, exit tuning by replay (stop/target/time stop, apply per bucket), analyst-check weights, interaction features, recency weighting, auto-blocks for losing conditions (toggle), learning journal, GO-vs-board comparison.

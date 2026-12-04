@@ -50,3 +50,19 @@ Since 19 Oct 2026, Cboe C1 trades select single-stock and ETF options from **07:
 - FOMC decision days (Fed calendar, revised 12 Nov 2026): 2026-12-09; 2027-01-27, 03-17, 04-28, 06-09, 07-28, 09-15, 11-17. The 2027-10-27 meeting has no decision.
 - CPI releases (BLS): 2026-12-10; 2027-01-13, 02-11, 03-10, 04-13, 05-12, 06-10, 07-14, 08-11, 09-14, 10-14, 11-10, 12-10.
 - New entries are blocked from 15 min before to 20 min after a release. The board shows today's and tomorrow's events.
+
+# v4.3: deeper learning
+- **Price paths.** Every paper trade stores a compact bid path, up to 120 points. A point is added when 2+ minutes pass or the bid moves 3%+.
+- **Shadow window.** After a trade exits, its contract keeps being followed for 4 days. This allows counterfactual replays: what a wider stop or a higher target would have done.
+- **Board shadows.** Every idea that enters the board is also paper-traded at its ask, with no signal required. These are excluded from GO stats and from learning. The Performance tab compares GO trades with the board shadows. This shows whether the entry signal adds value or is too strict.
+- **Exit tuning** (`lib/options/tuning.ts`):
+  - Replays 80 combinations: stop 30–70% × target ×1.5–3 × time stop (1 h, 4 h, 1 day, none).
+  - Buckets: all trades, premium buckets and DTE buckets. Needs 20+ trades with paths.
+  - A combination is suggested when it improves expectancy by 5+ points. Its win rate must stay ≥ 25%.
+  - **Apply** uses it for new entry signals and paper trades. The most specific applied bucket wins: DTE, then premium, then all.
+- **Model** (`lib/options/learning.ts`):
+  - Features: hour, stock, day type, session, direction, DTE, premium and OI-confirmed. Also each analyst check passed / not passed, and the interactions direction×day type, direction×time of day and direction×session (counted at half weight).
+  - Recency: a trade's weight halves every 20 days.
+  - Check weights: win rate when a check passes vs when it fails. A check that separates winners gets a positive lift automatically.
+  - **Auto-blocks:** a condition becomes an entry block when it has n ≥ 15, a win rate at least 20 points below base and an average return of −10% or worse. The block can be turned off in the Performance tab.
+  - **Learning journal:** the start of learning, new or lifted blocks, check weights changing sign, and exit rules applied or reverted.

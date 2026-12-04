@@ -31,7 +31,8 @@ import { evaluateEntry, tapeFromBars, type EntrySignal, type UnderlyingTape } fr
 import { computeDayType, readIndex, regimeAdjust, INDEX_SYMBOLS, type DayType } from "@/lib/options/marketRegime";
 import { optionsSession, sessionStartMinute, isWeekdayNy, type OptionsSession } from "@/lib/options/session";
 import { useLearnStore } from "@/lib/store/learnStore";
-import { learnedAdjustment } from "@/lib/options/learning";
+import { learnedAdjustment, learnedBlock, type CandidateFeatures } from "@/lib/options/learning";
+import { exitParamsFor } from "@/lib/options/tuning";
 import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
 import { parseOcc } from "@/lib/options/occ";
 import { parseYahooChart } from "@/lib/engine/watchSnapshot";
@@ -514,7 +515,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               let v = v0;
               const oi = ls.oiVerdictFor(v.contractId);
               if (oi) v = { ...v, oiVerdict: oi.verdict, conviction: Math.max(0, Math.min(100, v.conviction + (oi.verdict === "OPENED" ? 6 : oi.verdict === "CLOSED" ? -4 : 0))) };
-              const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED" });
+              const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED", passed: v.checks.filter((c) => c.status === "pass").map((c) => c.key) });
               if (learned.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + learned.adjust)), learned };
               const adj = regimeAdjust(dayType.kind, v.right);
               if (!adj) return v;
@@ -525,12 +526,29 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const tb = useTopBoardStore.getState();
             const events = tb.apply(views, t, nyTradingDate(t));
             if (events.length) ls.watchOi(events.map((ev) => ({ contractId: ev.entry.id, underlying: ev.entry.underlying, label: ev.entry.label, date: nyTradingDate(t), oi: ev.entry.openInterest ?? 0, volume: ev.entry.dayVolume ?? 0 })));
+            const featuresOf = (e: (typeof events)[number]["entry"]): CandidateFeatures => ({
+              hour: hourKey, underlying: e.underlying, dayType: dayType.kind, session, right: e.right, dteBucket: dteBucket(e.dte),
+              premiumBucket: premiumBucket(e.ask ?? e.lastMid ?? 0), oiConfirmed: e.oiVerdict === "OPENED", passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
+            });
+            // Shadow trade for every idea that joins the board (entered at its ask, no signal needed):
+            // lets the learner compare "GO signals" with "the board without a signal".
+            for (const ev of events) {
+              const e = ev.entry, ask = e.ask ?? e.lastMid;
+              if (!ask || ask <= 0) continue;
+              const xp = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
+              ls.openTrade({ contractId: e.id, label: e.label, ask, stop: Math.round(ask * (1 - xp.stopFrac) * 100) / 100, target: Math.round(ask * xp.targetMult * 100) / 100, expiration: e.expiration, now: t, date: nyTradingDate(t), source: "board", maxHoldMin: xp.maxHoldMin,
+                features: { ...featuresOf(e), conviction: e.conviction, okCount: 0, buyShareEstimated: e.buyShareEstimated } });
+            }
             // Entry signals for the board's ideas (when to enter / at what price).
             const mkt = get().market;
             const signals: Record<string, EntrySignal> = {};
             for (const e of useTopBoardStore.getState().board.entries) {
               const tape = tapeOf(e.underlying);
+              const fx = featuresOf(e);
+              const blk = ls.autoBlock ? learnedBlock(ls.model, fx) : null;
+              const xp = exitParamsFor(ls.exitParams, fx.dteBucket, fx.premiumBucket, e.dte);
               signals[e.id] = evaluateEntry({
+                exit: xp, learnedBlock: blk ? blk.text : null,
                 right: e.right, ask: e.ask, bid: e.bid, mid: e.lastMid, entryMid: e.entryMid, plan: e.plan, checks: e.checks, buyShare: e.buyShare,
                 dte: e.dte, earningsInDays: e.earningsInDays ?? null, marketModifier: mkt ? (e.right === "call" ? mkt.callModifier : mkt.putModifier) : null,
                 dayType: dayType.kind, session,
@@ -549,7 +567,8 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 dteBucket: dteBucket(e.dte), premiumBucket: premiumBucket(ask), passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
                 buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
               };
-              const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features });
+              const xpo = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
+              const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features, maxHoldMin: xpo.maxHoldMin });
               if (opened && tg.configured && tb.telegramOn) {
                 void postJson("/api/notify/telegram", { kind: "paper", paper: { title: `🤖 دخول آلي (محاكاة) · ${opened.label}`, body: `دخول ${opened.entry} · وقف ${opened.stop} · هدف ${opened.target} · ${sig.okCount}/5 تأكيدات` } }).catch(() => undefined);
               }
