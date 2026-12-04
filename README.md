@@ -202,3 +202,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 - Next-day OI confirmation, learning loop (bounded ±10 adjustments, calibration table).
 - GEX levels (call/put walls, gamma flip), pre-market scanner (+Telegram 09:00 ET), FOMC/CPI entry blocks.
 - See docs/HUNTING_LEVELS_1_2.md.
+
+## v4.1.1
+- Pre-market scanner: gap uses the same rule as the watch board (latest pre-market print vs last regular close; no gap until a pre-market trade exists); volume pace vs the previous day over the same pre-market window; smooth scoring (no more flat 40s); columns for last close, pre-market price + time and volume.

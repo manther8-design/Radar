@@ -34,6 +34,7 @@ import { useLearnStore } from "@/lib/store/learnStore";
 import { learnedAdjustment } from "@/lib/options/learning";
 import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
 import { parseOcc } from "@/lib/options/occ";
+import { parseYahooChart } from "@/lib/engine/watchSnapshot";
 import { gexNotes, type GexLevels } from "@/lib/options/gex";
 import { eventBlockAt } from "@/lib/options/catalysts";
 import { PREMARKET_UNIVERSE, rankPremarket, type PremarketInput, type PremarketPick } from "@/lib/options/premarket";
@@ -626,20 +627,25 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               try {
                 const { status, body } = await getJson(`/api/yahoo/chart/${encodeURIComponent(sym)}?interval=5m&range=5d`);
                 if (status !== 200) continue;
-                const r = (body.chart as { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<{ close?: (number | null)[]; volume?: (number | null)[] }> } }> })?.result?.[0];
-                const ts = r?.timestamp ?? [], q = r?.indicators?.quote?.[0];
-                let prevClose: number | null = null, price: number | null = null, pmVol = 0, refVol: number | null = null, lastDay = "";
-                const days = new Map<string, number>();
+                // Gap = latest pre-market print vs the last REGULAR close (same rule as the watch board).
+                const ext = parseYahooChart(body);
+                const prevClose = ext.session === "pre" && ext.price !== null && ext.changePct !== null ? ext.price / (1 + ext.changePct / 100) : null;
+                const price = ext.session === "pre" ? ext.price : null;
+                const priceAt = ext.session === "pre" ? ext.priceAt ?? null : null;
+                // Volume pace: today's pre-market volume vs the previous day's pre-market volume over the same window.
+                const r = (body.chart as { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<{ volume?: (number | null)[] }> } }> })?.result?.[0];
+                const ts = r?.timestamp ?? [], vols = r?.indicators?.quote?.[0]?.volume ?? [];
+                const nowMin = Math.min(nyMinutes(now), 9 * 60 + 30);
+                let pmVol = 0, prevDay = "";
+                const byDay = new Map<string, number>();
                 for (let i = 0; i < ts.length; i++) {
-                  const ms = ts[i] * 1000, c = q?.close?.[i], v = q?.volume?.[i] ?? 0;
-                  if (typeof c !== "number") continue;
-                  const d = nyTradingDate(ms), m = nyMinutes(ms);
-                  if (d === today) { price = c; if (m < 9 * 60 + 30) pmVol += v || 0; continue; }
-                  if (m >= 9 * 60 + 30 && m < 16 * 60) { prevClose = c; lastDay = d; }
-                  if (m >= 9 * 60 + 30 && m < 10 * 60) days.set(d, (days.get(d) ?? 0) + (v || 0));
+                  const ms = ts[i] * 1000, v = vols[i] ?? 0, d = nyTradingDate(ms), m = nyMinutes(ms);
+                  if (m < 4 * 60 || m >= nowMin) continue;
+                  if (d === today) pmVol += v || 0;
+                  else { byDay.set(d, (byDay.get(d) ?? 0) + (v || 0)); if (d > prevDay) prevDay = d; }
                 }
-                if (lastDay) refVol = days.get(lastDay) ?? null;
-                inputs.push({ symbol: sym, prevClose, price, premarketVolume: pmVol, refVolume: refVol, earningsToday: false, oiOpened: opened.get(sym) ?? 0, optionsLivePre: get().session === "PRE" && liveSyms.has(sym) });
+                const refVol = prevDay ? byDay.get(prevDay) ?? null : null;
+                inputs.push({ symbol: sym, prevClose, price, priceAt, premarketVolume: pmVol, refVolume: refVol && refVol > 0 ? refVol : null, earningsToday: false, oiOpened: opened.get(sym) ?? 0, optionsLivePre: get().session === "PRE" && liveSyms.has(sym) });
               } catch { /* skip */ }
             }
             let picks = rankPremarket(inputs);

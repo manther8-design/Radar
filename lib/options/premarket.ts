@@ -12,8 +12,11 @@ export const PREMARKET_UNIVERSE = [
 
 export interface PremarketInput {
   symbol: string;
+  /** Last regular-session close. */
   prevClose: number | null;
+  /** Latest pre-market print (null = no pre-market trade yet). */
   price: number | null;
+  priceAt?: number | null;
   premarketVolume: number;
   /** Average volume of the previous session's first 30 minutes (pace reference). */
   refVolume: number | null;
@@ -22,7 +25,7 @@ export interface PremarketInput {
   optionsLivePre: boolean;
 }
 
-export interface PremarketPick { symbol: string; score: number; gapPct: number | null; relVol: number | null; direction: "UP" | "DOWN" | "FLAT"; reasons: string[] }
+export interface PremarketPick { symbol: string; score: number; gapPct: number | null; relVol: number | null; direction: "UP" | "DOWN" | "FLAT"; reasons: string[]; prevClose: number | null; price: number | null; priceAt: number | null; premarketVolume: number }
 
 export function scorePremarket(x: PremarketInput): PremarketPick {
   const gap = x.prevClose && x.price ? ((x.price - x.prevClose) / x.prevClose) * 100 : null;
@@ -31,17 +34,17 @@ export function scorePremarket(x: PremarketInput): PremarketPick {
   let score = 0;
   if (gap !== null) {
     const g = Math.abs(gap);
-    score += Math.min(40, g * 10);
+    score += 40 * (1 - Math.exp(-g / 4)); // smooth: 1% → 9, 4% → 25, 8% → 35
     if (g >= 1) reasons.push(`فجوة ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}%`);
   }
   if (relVol !== null) {
-    score += Math.min(25, relVol * 8);
-    if (relVol >= 1) reasons.push(`حجم ما قبل الافتتاح ×${relVol.toFixed(1)}`);
+    score += 25 * (1 - Math.exp(-relVol / 2));
+    if (relVol >= 1.5) reasons.push(`حجم ما قبل الافتتاح ×${relVol.toFixed(1)} من أمس بنفس الوقت`);
   }
   if (x.earningsToday) { score += 15; reasons.push("أرباح اليوم"); }
   if (x.oiOpened > 0) { score += Math.min(15, 5 * x.oiOpened); reasons.push(`${x.oiOpened} عقد فُتحت مراكزه أمس (OI)`); }
   if (x.optionsLivePre) { score += 5; reasons.push("خياراته تتداول الآن"); }
-  return { symbol: x.symbol, score: Math.round(Math.min(100, score)), gapPct: gap, relVol, direction: gap === null || Math.abs(gap) < 0.3 ? "FLAT" : gap > 0 ? "UP" : "DOWN", reasons };
+  return { symbol: x.symbol, prevClose: x.prevClose, price: x.price, priceAt: x.priceAt ?? null, premarketVolume: x.premarketVolume, score: Math.round(Math.min(100, score)), gapPct: gap, relVol, direction: gap === null || Math.abs(gap) < 0.3 ? "FLAT" : gap > 0 ? "UP" : "DOWN", reasons };
 }
 
 export function rankPremarket(inputs: PremarketInput[]): PremarketPick[] {
