@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   const cfg = telegramConfig();
   if (!cfg.configured) return json({ sent: 0, error: "Telegram not configured (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)" }, 503);
-  let body: { kind?: string; alerts?: unknown[]; report?: DailyReport; top?: TopBoardMessage[]; regime?: { kind?: string; strength?: number; reasons?: unknown[] }; picks?: unknown[] };
+  let body: { kind?: string; alerts?: unknown[]; report?: DailyReport; top?: TopBoardMessage[]; regime?: { kind?: string; strength?: number; reasons?: unknown[] }; picks?: unknown[]; paper?: { title?: unknown; body?: unknown } };
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
 
   if (body.kind === "test") {
@@ -82,6 +82,13 @@ export async function POST(req: NextRequest) {
       !!p && typeof (p as { symbol?: unknown }).symbol === "string" && typeof (p as { score?: unknown }).score === "number" && Array.isArray((p as { reasons?: unknown }).reasons)).slice(0, 8);
     if (!picks.length) return json({ sent: 0 });
     const r = await sendTelegram(formatPremarket(picks.map((p) => ({ ...p, reasons: p.reasons.filter((x) => typeof x === "string"), gapPct: typeof p.gapPct === "number" ? p.gapPct : null }))));
+    return json({ sent: r.ok ? 1 : 0 });
+  }
+  if (body.kind === "paper" && body.paper && typeof body.paper.title === "string" && typeof body.paper.body === "string") {
+    const title = body.paper.title.slice(0, 200), text = body.paper.body.slice(0, 600);
+    if (alreadySent(`paper|${title}`)) return json({ sent: 0, skipped: "duplicate" });
+    const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const r = await sendTelegram(`<b>${esc(title)}</b>\n${esc(text)}\n<i>محاكاة — ليست صفقة حقيقية</i>`);
     return json({ sent: r.ok ? 1 : 0 });
   }
   return json({ error: "Unknown kind" }, 400);

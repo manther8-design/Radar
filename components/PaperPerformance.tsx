@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { useLearnStore } from "@/lib/store/learnStore";
-import { paperStats, returnPct, type BucketStat } from "@/lib/options/paperSim";
+import { paperStats, returnPct, livePnl, type BucketStat } from "@/lib/options/paperSim";
 import { MIN_TOTAL, FEATURE_AR, type LearnedModel } from "@/lib/options/learning";
 import type { PaperTrade } from "@/lib/options/paperSim";
 import type { OiWatch } from "@/lib/options/oiConfirm";
@@ -58,6 +58,7 @@ export function PaperPerformance() {
         <div><small>معامل الربح</small><b>{st.profitFactor !== null ? st.profitFactor.toFixed(2) : "—"}</b></div>
         <div><small>تأكيد OI (فتح مراكز)</small><b>{oiShare !== null ? Math.round(oiShare * 100) + "%" : "—"}</b></div>
       </div>
+      {st.closed > 0 && st.closed < 30 ? <div className="t10-note">⚠ العينة صغيرة ({st.closed} صفقة مغلقة) — نسبة نجاح {Math.round(st.winRate * 100)}% الآن قد تكون حظاً. الأرقام تصبح ذات معنى بعد 30 صفقة على الأقل، ويُفضّل 100.</div> : null}
       <p className="pp-help">
         كل إشارة «ادخل» تُشترى افتراضياً بسعر الطلب وتُباع بسعر العرض عند الوقف أو الهدف أو بعد 3 أيام تداول / قبل الانتهاء بيوم.
         {model.ready ? " التعلّم مفعّل: الأوزان تتعدل تلقائياً حسب النتائج (حتى ±10 نقاط)." : ` التعلّم يبدأ بعد ${MIN_TOTAL} صفقة مغلقة (الآن ${model.total}).`}
@@ -87,7 +88,7 @@ export function PaperPerformance() {
 
       {open.length ? (
         <div className="pp-list"><h4>صفقات مفتوحة ({open.length})</h4>
-          {open.map((t) => <div key={t.id}><b>{t.label}</b> دخول {t.entry} · وقف {t.stop} · هدف {t.target} · الآن {t.lastBid ?? "—"} <small>{hhmm(t.entryAt)}</small></div>)}
+          {open.map((t) => { const pl = livePnl(t); return <div key={t.id}><b>{t.label}</b> دخول {t.entry} · الآن {t.lastBid ?? "—"} {pl ? <b className={pl.pct >= 0 ? "co-call" : "co-put"}>{pl.pct >= 0 ? "+" : ""}{pl.pct.toFixed(0)}% ({pl.dollars >= 0 ? "+" : ""}{pl.dollars}$)</b> : null} · وقف {t.stop} · هدف {t.target} <small>{hhmm(t.entryAt)}</small></div>; })}
         </div>
       ) : null}
       {recent.length ? (

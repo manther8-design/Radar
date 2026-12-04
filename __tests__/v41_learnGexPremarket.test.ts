@@ -110,3 +110,17 @@ describe("GEX, catalysts, pre-market", () => {
     expect(r[0].reasons.join(" ")).toContain("أرباح");
   });
 });
+
+import { livePnl } from "@/lib/options/paperSim";
+describe("live P&L", () => {
+  it("measures at the bid with progress from stop to target", () => {
+    const t = openPaperTrade({ contractId: "c", label: "x", ask: 0.5, stop: 0.25, target: 1, expiration: "2026-12-18", now: 1, date: "2026-12-07", features: F() });
+    expect(livePnl(t)).toBeNull();
+    const up = updatePaperTrade(t, 0.75, 2, "2026-12-07", 11 * 60, 0.77);
+    expect(livePnl(up)).toEqual({ pct: 50, dollars: 25, progress: 0.5 });
+    expect(up.lastMid).toBe(0.77);
+    const dn = updatePaperTrade(t, 0.375, 3, "2026-12-07", 11 * 60);
+    expect(livePnl(dn)!.progress).toBeCloseTo(-0.5, 6);
+    expect(dn.minBid).toBe(0.375);
+  });
+});

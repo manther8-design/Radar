@@ -2007,3 +2007,27 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .rg-gex small{color:var(--text-muted,#8a8f98)}
 .rg-neg b:first-child{color:#f6465d}
 .rg-pos b:first-child{color:#35d49a}
+
+/* v4.2 live paper-trade dock + entry/exit alerts */
+.pd{position:fixed;left:16px;bottom:16px;z-index:120;width:min(560px,calc(100vw - 32px));background:#11141a;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.45);direction:rtl}
+.pd-head{all:unset;cursor:pointer;display:flex;gap:12px;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:8px 12px;font-size:13px}
+.pd-head small{color:var(--text-muted,#8a8f98)}
+.pd-body{max-height:50vh;overflow:auto;border-top:1px solid rgba(255,255,255,.08);padding:6px 10px 10px}
+.pd-row{display:grid;grid-template-columns:minmax(120px,1.2fr) 110px 90px 110px;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:12px}
+.pd-sym{direction:ltr;text-align:right}
+.pd-px{direction:ltr}
+.pd-pl{font-weight:700;direction:ltr}
+.pd-pl small{font-weight:400}
+.pd-meta{grid-column:1/-1;color:var(--text-muted,#8a8f98);font-size:11px}
+.pd-bar{position:relative;height:6px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;display:block;direction:ltr}
+.pd-bar i{position:absolute;top:0;bottom:0}
+.pd-bar i.pd-up{background:#35d49a}.pd-bar i.pd-dn{background:#f6465d}
+.pd-bar em{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:rgba(255,255,255,.4)}
+.pd-foot{display:flex;flex-direction:column;gap:4px;margin-top:8px;font-size:11.5px}
+.pd-foot small,.pd-empty{color:var(--text-muted,#8a8f98)}
+.pe-stack{position:fixed;left:16px;top:70px;z-index:130;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px));direction:rtl}
+.pe{position:relative;background:#141821;border:1px solid rgba(255,255,255,.12);border-inline-start:4px solid #8a8f98;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.6;box-shadow:0 8px 24px rgba(0,0,0,.4);animation:pe-in .25s ease-out}
+.pe button{all:unset;cursor:pointer;position:absolute;left:8px;top:6px;color:#8a8f98}
+.pe-sym{font-weight:700;direction:ltr;text-align:right;font-size:14px}
+.pe-open{border-inline-start-color:#f0b90b}.pe-win{border-inline-start-color:#35d49a}.pe-loss{border-inline-start-color:#f6465d}.pe-time{border-inline-start-color:#8a8f98}
+@keyframes pe-in{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}

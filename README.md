@@ -208,3 +208,8 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v4.1.2
 - Market panel always visible at the top of the options radar (all tabs): market direction with status when not yet computed, GEX levels for SPY/QQQ/stocks with "compute now"; GEX also refreshes outside the session (every 30 min).
+
+## v4.2.0
+- Live paper-trade dock (bottom-left, every screen): each automatic (simulated) entry with live P&L at the bid (% and $ per contract), stop→target progress bar, time held, stale-price warning, totals.
+- On-screen alerts (+ sound, browser notification, Telegram) when a simulated trade opens, hits target, hits stop or exits on time; toggle in the dock.
+- Performance tab: live P&L for open trades and a small-sample warning below 30 trades.

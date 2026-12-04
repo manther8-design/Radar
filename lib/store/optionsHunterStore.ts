@@ -467,13 +467,23 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           if (!isTest) {
             const ls = useLearnStore.getState();
             const today = nyTradingDate(t);
-            const bids: Record<string, number | null> = {};
+            const bids: Record<string, { bid: number | null; mid: number | null }> = {};
             const oiData: Record<string, { oi: number | null; volume: number | null }> = {};
             for (const r of snap.rows) {
-              bids[r.contract.id] = r.metrics.bid;
+              bids[r.contract.id] = { bid: r.metrics.bid, mid: r.metrics.mid };
               oiData[r.contract.id] = { oi: r.metrics.openInterest, volume: r.metrics.dayVolume };
             }
-            if (session === "PRE" || session === "RTH" || session === "POST") ls.updateTrades(bids, t, today, nyMin);
+            if (session === "PRE" || session === "RTH" || session === "POST") {
+              const closed = ls.updateTrades(bids, t, today, nyMin);
+              for (const c of closed.slice(0, 3)) {
+                const r = c.exit !== null && c.entry > 0 ? (c.exit / c.entry - 1) * 100 : 0;
+                const title = `${c.status === "WIN" ? "🎯 هدف" : c.status === "LOSS" ? "🛑 وقف" : "⏱ خروج بالوقت"} (محاكاة) · ${c.label}`;
+                const body = `دخول ${c.entry} → خروج ${c.exit} · ${r >= 0 ? "+" : ""}${r.toFixed(0)}% (${Math.round(((c.exit ?? 0) - c.entry) * 100)}$ للعقد)`;
+                if (get().soundOn) playChime(c.status === "WIN" ? "buy" : "warn");
+                notify(title, body, `paper-${c.id}`, !get().soundOn);
+                if (get().telegram.configured && useTopBoardStore.getState().telegramOn) void postJson("/api/notify/telegram", { kind: "paper", paper: { title, body } }).catch(() => undefined);
+              }
+            }
             if (nyMin >= 7 * 60) ls.updateOi(oiData, today);
           }
           if (!isTest && (session === "PRE" || session === "RTH")) {
@@ -539,7 +549,10 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 dteBucket: dteBucket(e.dte), premiumBucket: premiumBucket(ask), passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
                 buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
               };
-              ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features });
+              const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features });
+              if (opened && tg.configured && tb.telegramOn) {
+                void postJson("/api/notify/telegram", { kind: "paper", paper: { title: `🤖 دخول آلي (محاكاة) · ${opened.label}`, body: `دخول ${opened.entry} · وقف ${opened.stop} · هدف ${opened.target} · ${sig.okCount}/5 تأكيدات` } }).catch(() => undefined);
+              }
             }
             if (fired.length) {
               if (get().soundOn) playChime("buy");

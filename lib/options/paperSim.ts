@@ -40,6 +40,10 @@ export interface PaperTrade {
   /** Highest bid seen while open (best achievable exit). */
   maxBid: number;
   lastBid: number | null;
+  /** Latest mid (for display; P&L uses the bid = what you'd actually get). */
+  lastMid?: number | null;
+  /** Lowest bid seen while open (worst drawdown). */
+  minBid?: number | null;
   lastAt: number;
   features: PaperFeatures;
 }
@@ -75,11 +79,12 @@ export function tradingDaysBetween(fromDate: string, toDate: string): number {
  * Advance an open trade with the latest bid. `today` is the NY date and
  * `nyMinute` the NY time; time exits happen at/after 15:50.
  */
-export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number, today: string, nyMinute: number): PaperTrade {
+export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number, today: string, nyMinute: number, mid: number | null = null): PaperTrade {
   if (t.status !== "OPEN") return t;
   const next: PaperTrade = { ...t };
+  if (mid !== null && mid > 0) next.lastMid = mid;
   if (bid !== null && bid >= 0) {
-    next.lastBid = bid; next.lastAt = now; next.maxBid = Math.max(t.maxBid, bid);
+    next.lastBid = bid; next.lastAt = now; next.maxBid = Math.max(t.maxBid, bid); next.minBid = Math.min(t.minBid ?? bid, bid);
     if (bid >= t.target) return { ...next, status: "WIN", exit: t.target, exitAt: now };
     if (bid <= t.stop) return { ...next, status: "LOSS", exit: bid, exitAt: now };
   }
@@ -133,4 +138,14 @@ export function paperStats(trades: PaperTrade[]): PaperStats {
     bySession: bucket(closed, (t) => t.features.session),
     byRight: bucket(closed, (t) => t.features.right),
   };
+}
+
+/** Live (unrealized) P&L if you sold at the bid now, % and $ per contract. */
+export function livePnl(t: PaperTrade): { pct: number; dollars: number; progress: number } | null {
+  if (t.lastBid === null || !(t.entry > 0)) return null;
+  const pct = (t.lastBid / t.entry - 1) * 100;
+  const dollars = Math.round((t.lastBid - t.entry) * 100);
+  // −1 = at stop, 0 = at entry, +1 = at target
+  const progress = t.lastBid >= t.entry ? (t.lastBid - t.entry) / Math.max(1e-9, t.target - t.entry) : -(t.entry - t.lastBid) / Math.max(1e-9, t.entry - t.stop);
+  return { pct, dollars, progress: Math.max(-1, Math.min(1, progress)) };
 }

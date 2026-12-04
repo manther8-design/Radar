@@ -1,5 +1,6 @@
 "use client";
 
+import { PaperLiveDock } from "@/components/PaperLiveDock";
 import React, { useEffect, useLayoutEffect } from "react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
@@ -236,6 +237,7 @@ function SessionTerminal() {
 
       {!hideChrome && <StatusBar />}
       <AlertToasts />
+      <PaperLiveDock />
       {/* Options Whale Hunter: always reachable, independent of the main layout height */}
       <button type="button" className="cor-launcher" onClick={() => setShowHunter(true)} aria-label="Cheap Options Whale Hunter">🐋 ماسح الخيارات</button>
       {showHunter && <CheapOptionsRadar overlay onClose={() => setShowHunter(false)} />}
