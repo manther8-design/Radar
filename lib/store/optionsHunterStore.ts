@@ -85,6 +85,9 @@ interface OptionsHunterState {
   /** Pre-market scanner result (04:00–09:30 ET). */
   premarket: { picks: PremarketPick[]; at: number; date: string } | null;
   scanPremarket: () => Promise<void>;
+  /** Recompute GEX levels for SPY, QQQ, the watchlist head and the board's stocks. */
+  refreshGexNow: () => Promise<void>;
+  gexStatus: string | null;
   /** Server-side live equity flow per watchlist symbol (null = no prints yet). */
   underlyingFlows: Record<string, UnderlyingFlowSummary | null>;
   telegram: { configured: boolean; tokenSet: boolean; lastError: string | null; sent: number };
@@ -289,17 +292,18 @@ let lastPremarketAt = 0;
 let premarketTelegramDate = "";
 const earningsCache = new Map<string, { date: string; at: number | null }>();
 
-/** GEX levels for the indices + the board's underlyings (every 10 min, background). */
-async function refreshGex(symbols: string[]): Promise<Record<string, GexLevels>> {
+async function refreshGexDetailed(symbols: string[]): Promise<{ gex: Record<string, GexLevels>; error: string | null }> {
   const out: Record<string, GexLevels> = {};
+  let error: string | null = null;
   for (const sym of symbols) {
     try {
       const { status, body } = await getJson(`/api/options/gex/${encodeURIComponent(sym)}`);
       if (status === 200 && body.gex) out[sym] = body.gex as GexLevels;
-      if (status === 501) break; // provider doesn't support GEX
-    } catch { /* skip */ }
+      else if (!error) error = String(body.message ?? `HTTP ${status}`);
+      if (status === 501) break;
+    } catch (e) { if (!error) error = (e as Error).message; }
   }
-  return out;
+  return { gex: out, error: Object.keys(out).length ? null : error };
 }
 
 async function earningsAtFor(sym: string, today: string): Promise<number | null> {
@@ -456,11 +460,8 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           // pre-market GTH 07:30–09:25 (select names) and regular 09:30–16:00 NY.
           const session: OptionsSession = optionsSession(nyMin, isWeekdayNy(t));
           set({ session });
-          if (!isTest && (session === "PRE" || session === "RTH") && !gexBusy && t - lastGexAt > 10 * 60_000) {
-            gexBusy = true; lastGexAt = t;
-            const syms = [...new Set(["SPY", "QQQ", ...useTopBoardStore.getState().board.entries.map((e) => e.underlying)])].slice(0, 8);
-            void refreshGex(syms).then((g) => { if (Object.keys(g).length) set((st) => ({ gex: { ...st.gex, ...g } })); }).finally(() => { gexBusy = false; });
-          }
+          // GEX: every 10 min in session, every 30 min otherwise (OI is daily; planning before the open).
+          if (!isTest && !gexBusy && t - lastGexAt > (session === "PRE" || session === "RTH" ? 10 : 30) * 60_000) void get().refreshGexNow();
           if (isWeekdayNy(t) && nyMin >= 4 * 60 && nyMin < 9 * 60 + 30 && t - lastPremarketAt > 5 * 60_000) void get().scanPremarket();
           // Paper trades & next-day OI checks follow live chain data (real data only).
           if (!isTest) {
@@ -575,7 +576,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       };
       return {
         running: false, feedState: "idle", feedMessage: null, testMode: false, provider: null, tradeLevelAvailable: null,
-        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null, session: "CLOSED", gex: {}, premarket: null,
+        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null, session: "CLOSED", gex: {}, premarket: null, gexStatus: null,
         premiumMin: 0.1, premiumMax: 0.3, dteMin: 3, dteMax: 45, sortKey: "early", filters: DEFAULT_FILTERS,
         snapshot: null, alerts: [], market: null, underlyingFlows: {}, outcomes: null, lastCycleAt: null, soundOn: false,
         telegram: { configured: false, tokenSet: false, lastError: null, sent: 0 },
@@ -611,6 +612,17 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           if (timer) clearTimeout(timer);
           timer = null;
           set({ running: false, feedState: "idle" });
+        },
+        refreshGexNow: async () => {
+          if (gexBusy) return;
+          gexBusy = true; lastGexAt = Date.now();
+          set({ gexStatus: "يحسب مستويات الجاما…" });
+          try {
+            const syms = [...new Set(["SPY", "QQQ", ...useTopBoardStore.getState().board.entries.map((e) => e.underlying), ...get().watchlist])].slice(0, 8);
+            const res = await refreshGexDetailed(syms);
+            if (Object.keys(res.gex).length) set((st) => ({ gex: { ...st.gex, ...res.gex } }));
+            set({ gexStatus: res.error });
+          } finally { gexBusy = false; }
         },
         scanPremarket: async () => {
           if (premarketBusy) return;

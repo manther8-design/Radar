@@ -7,8 +7,7 @@
 import * as React from "react";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
-import { RegimeBanner } from "@/components/RegimeBanner";
-import { SESSION_LABEL } from "@/lib/options/session";
+import { SESSION_LABEL, type OptionsSession } from "@/lib/options/session";
 import { upcomingEvents } from "@/lib/options/catalysts";
 import { OI_VERDICT_AR, type OiVerdict } from "@/lib/options/oiConfirm";
 import { changePct, effective, maxGainPct, gainSinceGoPct, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
@@ -136,7 +135,7 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
   const maxPremium = useTopBoardStore((s) => s.maxPremium);
   const setMaxPremium = useTopBoardStore((s) => s.setMaxPremium);
   const scanMax = useOptionsHunterStore((s) => s.premiumMax);
-  const session = useOptionsHunterStore((s) => s.session);
+  const session: OptionsSession = useOptionsHunterStore((s) => s.session);
   const [priceText, setPriceText] = React.useState("");
   React.useEffect(() => { setPriceText(String(maxPremium)); }, [maxPremium]);
   const [filter, setFilter] = React.useState<Filter>("all");
@@ -171,7 +170,6 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
           <label><input type="checkbox" checked={telegramOn} onChange={(e) => setTelegram(e.target.checked)} /> Telegram</label>
         </div>
       </div>
-      <RegimeBanner />
       {(() => {
         const d = now ? new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "";
         const ev = d ? upcomingEvents(d, 1) : [];

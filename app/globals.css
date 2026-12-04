@@ -1999,3 +1999,11 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .pm-events span{background:rgba(255,255,255,.04);border-radius:999px;padding:2px 10px}
 .pm-events span.is-today{background:rgba(246,70,93,.15);color:#f3a3ad}
 @media (max-width:900px){.pp-kpis{grid-template-columns:repeat(2,1fr)}.pp-grid{grid-template-columns:1fr}}
+.rg{margin-bottom:6px}
+.rg-toggle{all:unset;cursor:pointer;font-size:11px;color:#8a8f98;margin-inline-start:auto}
+.rg-toggle:hover{color:#f0b90b}
+.rg-gex{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12px}
+.rg-gex span{direction:ltr}
+.rg-gex small{color:var(--text-muted,#8a8f98)}
+.rg-neg b:first-child{color:#f6465d}
+.rg-pos b:first-child{color:#35d49a}

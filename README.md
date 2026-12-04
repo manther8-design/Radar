@@ -205,3 +205,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 
 ## v4.1.1
 - Pre-market scanner: gap uses the same rule as the watch board (latest pre-market print vs last regular close; no gap until a pre-market trade exists); volume pace vs the previous day over the same pre-market window; smooth scoring (no more flat 40s); columns for last close, pre-market price + time and volume.
+
+## v4.1.2
+- Market panel always visible at the top of the options radar (all tabs): market direction with status when not yet computed, GEX levels for SPY/QQQ/stocks with "compute now"; GEX also refreshes outside the session (every 30 min).

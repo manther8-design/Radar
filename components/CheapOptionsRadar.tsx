@@ -2,6 +2,7 @@
 
 import { Top10Board } from "@/components/Top10Board";
 import { HunterWatchlistEditor } from "@/components/HunterWatchlistEditor";
+import { RegimeBanner } from "@/components/RegimeBanner";
 import { PremarketScanner } from "@/components/PremarketScanner";
 import { PaperPerformance } from "@/components/PaperPerformance";
 import React from "react";
@@ -123,6 +124,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         </div>
       </header>
 
+      <RegimeBanner />
       <HunterWatchlistEditor />
       <div className="cor-config">
         <label>الوضع<select value={st.mode} onChange={(e) => st.setMode(e.target.value as SensitivityMode)}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
