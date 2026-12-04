@@ -2048,3 +2048,5 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .t10-div-set{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .t10-div-set input{width:64px;margin-inline-start:4px}
 .t10-div-set small{flex-basis:100%;color:var(--text-muted,#8a8f98)}
+.pp-export{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pp-export small{color:var(--text-muted,#8a8f98);font-size:11.5px}

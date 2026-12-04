@@ -10,6 +10,10 @@ import { paperStats, returnPct, livePnl, type BucketStat } from "@/lib/options/p
 import { MIN_TOTAL, FEATURE_AR, VALUE_AR, BLOCK_MIN, type LearnedModel } from "@/lib/options/learning";
 import { tuneAll, describeExit, BUCKET_AR, MIN_TUNE_TRADES, type ExitParams } from "@/lib/options/tuning";
 import type { JournalEntry } from "@/lib/store/learnStore";
+import { buildExport, tradesCsv, downloadText } from "@/lib/options/exportPerformance";
+import { useTopBoardStore } from "@/lib/store/topBoardStore";
+import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
+import pkg from "@/package.json";
 import type { PaperTrade } from "@/lib/options/paperSim";
 import type { OiWatch } from "@/lib/options/oiConfirm";
 import { OI_VERDICT_AR } from "@/lib/options/oiConfirm";
@@ -51,6 +55,18 @@ export function PaperPerformance() {
   const setAutoBlock = useLearnStore((s) => s.setAutoBlock);
   const journal: JournalEntry[] = useLearnStore((s) => s.journal);
   const st = React.useMemo(() => paperStats(trades), [trades]);
+  const doExport = (kind: "json" | "csv") => {
+    const now = Date.now();
+    const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    if (kind === "csv") { downloadText(`sof-trades-${day}.csv`, tradesCsv(trades), "text/csv;charset=utf-8"); return; }
+    const tb = useTopBoardStore.getState(), hs = useOptionsHunterStore.getState();
+    const data = buildExport({
+      appVersion: (pkg as { version?: string }).version ?? "", trades, oiWatch, model, exitParams, journal, now,
+      boardArchive: { today: tb.board.date, entries: tb.board.entries.length, archive: tb.board.archive },
+      settings: { topN: tb.topN, maxPremium: tb.maxPremium, riskDollars: tb.riskDollars, diversify: tb.diversify, autoBlock, watchlist: hs.watchlist, premiumRange: [hs.premiumMin, hs.premiumMax], dte: [hs.dteMin, hs.dteMax], mode: hs.mode },
+    });
+    downloadText(`sof-performance-${day}.json`, JSON.stringify(data), "application/json");
+  };
   const boardSt = React.useMemo(() => paperStats(trades.filter((t) => t.source === "board").map((t) => ({ ...t, source: "go" as const }))), [trades]);
   const tuning = React.useMemo(() => tuneAll(trades, exitParams), [trades, exitParams]);
   const withPaths = trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN" && (t.path?.length ?? 0) >= 3).length;
@@ -72,6 +88,11 @@ export function PaperPerformance() {
         <div><small>تأكيد OI (فتح مراكز)</small><b>{oiShare !== null ? Math.round(oiShare * 100) + "%" : "—"}</b></div>
       </div>
       {st.closed > 0 && st.closed < 30 ? <div className="t10-note">⚠ العينة صغيرة ({st.closed} صفقة مغلقة) — نسبة نجاح {Math.round(st.winRate * 100)}% الآن قد تكون حظاً. الأرقام تصبح ذات معنى بعد 30 صفقة على الأقل، ويُفضّل 100.</div> : null}
+      <div className="pp-export">
+        <button type="button" className="cor-btn" onClick={() => doExport("json")} disabled={!trades.length}>⬇️ تصدير للمراجعة (JSON)</button>
+        <button type="button" className="cor-btn" onClick={() => doExport("csv")} disabled={!trades.length}>⬇️ الصفقات (Excel/CSV)</button>
+        <small>ملف JSON يحتوي كل الصفقات ومساراتها والتعلّم والإعدادات — أرسله لـ Claude لمراجعة الأداء.</small>
+      </div>
       <p className="pp-help">
         كل إشارة «ادخل» تُشترى افتراضياً بسعر الطلب وتُباع بسعر العرض عند الوقف أو الهدف أو بعد 3 أيام تداول / قبل الانتهاء بيوم.
         {model.ready ? " التعلّم مفعّل: الأوزان تتعدل تلقائياً حسب النتائج (حتى ±10 نقاط)." : ` التعلّم يبدأ بعد ${MIN_TOTAL} صفقة مغلقة (الآن ${model.total}).`}

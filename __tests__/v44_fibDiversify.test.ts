@@ -71,3 +71,27 @@ describe("diversification", () => {
     expect(diversify([{ id: "y", underlying: "COIN", right: "put", conviction: 50, risk: 400 }], open, rules, true).y).toContain("المخاطرة");
   });
 });
+
+import { buildExport, tradesCsv } from "@/lib/options/exportPerformance";
+import { openPaperTrade } from "@/lib/options/paperSim";
+import { buildModel } from "@/lib/options/learning";
+describe("performance export", () => {
+  const f = { conviction: 70, okCount: 5, dayType: "CHOP", session: "RTH", hour: "10", right: "call" as const, underlying: "NVDA", dteBucket: "8-21" as const, premiumBucket: "0.5-1" as const, passed: ["money", "side"], buyShareEstimated: true, oiConfirmed: false };
+  const t = { ...openPaperTrade({ contractId: "O:NVDA261218C00150000", label: "NVDA 150C, \"x\"", ask: 0.5, stop: 0.25, target: 1, expiration: "2026-12-18", now: Date.UTC(2026, 11, 4, 15), date: "2026-12-04", features: f }), status: "WIN" as const, exit: 1, exitAt: Date.UTC(2026, 11, 4, 16) };
+  it("CSV has a UTF-8 BOM, header and escaped cells", () => {
+    const csv = tradesCsv([t]);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    const lines = csv.slice(1).split("\n");
+    expect(lines[0].startsWith("source,label,contractId")).toBe(true);
+    expect(lines[1]).toContain('"NVDA 150C, ""x"""');
+    expect(lines[1]).toContain(",100.00,");
+    expect(lines[1]).toContain("money|side");
+  });
+  it("JSON bundle carries trades, model and settings", () => {
+    const j = buildExport({ appVersion: "4.5.0", trades: [t], oiWatch: [], model: buildModel([t]), exitParams: {}, journal: [], boardArchive: null, settings: { topN: 50 }, now: 0 });
+    expect(j.kind).toBe("stock-order-flow-performance");
+    expect(j.summary.closedGo).toBe(1);
+    expect(j.trades).toHaveLength(1);
+    expect(JSON.parse(JSON.stringify(j)).settings.topN).toBe(50);
+  });
+});

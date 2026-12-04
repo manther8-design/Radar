@@ -220,3 +220,6 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 ## v4.4.0
 - Fibonacci: today's latest impulse leg on the underlying → 6th entry confirmation (continuation from the 0.382–0.618 golden zone / counter-trend only after reclaiming 0.618), invalidation beyond 0.786, underlying targets (leg end, 1.272), levels shown on each idea.
 - Diversification guard for GO signals: per stock, per correlated cluster (semis, megatech, software, crypto, index…), max open, max share in one direction (+15% on trend days) and max open risk; strongest approved first; exposure summary + settings on the board.
+
+## v4.5.0
+- Performance export: JSON bundle (all paper trades with features and price paths, OI checks, learned model, exit rules, journal, board archive, settings) for review, and a trades CSV (UTF-8 BOM for Excel).
