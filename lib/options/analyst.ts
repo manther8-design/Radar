@@ -49,6 +49,12 @@ export interface AnalystView {
   premium: number | null;
   underlyingPrice: number | null;
   earningsInDays: number | null;
+  openInterest: number | null;
+  dayVolume: number | null;
+  /** Learned adjustment applied (from paper-trade history). */
+  learned?: { adjust: number; reasons: string[] } | null;
+  /** Next-day OI verdict for this contract (from yesterday's flow), if known. */
+  oiVerdict?: string | null;
   delta: number | null;
   iv: number | null;
   /** Buy share of the last 15 min volume, 0..1 (null = unknown). */
@@ -258,7 +264,7 @@ export function analyzeContract(row: HunterRow, ctx: AnalyzeContext = {}): Analy
   return {
     contractId: c.id, underlying: c.underlying, right, strike: c.strike, expiration: c.expiration, dte: m.dte,
     label: contractLabelAr(c), conviction, verdict, thesis, checks, whyThis: [], risks, plan,
-    mid, bid: m.bid, ask: m.ask, premium: m.premium, underlyingPrice: S, earningsInDays: eb.daysUntil ?? null, delta: m.delta, iv: m.iv,
+    mid, bid: m.bid, ask: m.ask, premium: m.premium, underlyingPrice: S, earningsInDays: eb.daysUntil ?? null, openInterest: m.openInterest, dayVolume: m.dayVolume, delta: m.delta, iv: m.iv,
     buyShare: bs.share, buyShareEstimated: bs.estimated, clusterStrikes, premium15m: m.premiumFlow.total15m, at: m.now,
   };
 }

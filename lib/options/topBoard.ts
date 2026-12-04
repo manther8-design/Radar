@@ -50,6 +50,10 @@ export interface TopEntry {
   bid: number | null;
   ask: number | null;
   earningsInDays: number | null;
+  openInterest?: number | null;
+  dayVolume?: number | null;
+  learned?: { adjust: number; reasons: string[] } | null;
+  oiVerdict?: string | null;
   /** Latest entry signal (when to enter / at what price). */
   signal?: EntrySignal | null;
   /** First time the entry signal said GO, and the ask then. */
@@ -110,7 +114,7 @@ function fromView(v: AnalystView, now: number, ideaKey: (v: AnalystView) => stri
     peakConviction: v.conviction, lastMid: v.mid, lastUnderlying: v.underlyingPrice, maxMid: v.mid, minMid: v.mid, verdict: v.verdict,
     thesis: v.thesis, checks: v.checks, whyThis: v.whyThis, risks: v.risks, plan: v.plan, delta: v.delta, iv: v.iv,
     buyShare: v.buyShare, buyShareEstimated: v.buyShareEstimated, upgradedFrom: [],
-    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays, signal: null, goAt: null, goAsk: null, maxMidSinceGo: null,
+    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays, openInterest: v.openInterest, dayVolume: v.dayVolume, learned: v.learned ?? null, oiVerdict: v.oiVerdict ?? null, signal: null, goAt: null, goAsk: null, maxMidSinceGo: null,
   };
 }
 
@@ -122,7 +126,7 @@ function refresh(e: TopEntry, v: AnalystView, now: number): TopEntry {
     maxMid: mid !== null ? Math.max(e.maxMid ?? mid, mid) : e.maxMid, minMid: mid !== null ? Math.min(e.minMid ?? mid, mid) : e.minMid,
     thesis: v.thesis, checks: v.checks, whyThis: v.whyThis.length ? v.whyThis : e.whyThis, risks: v.risks, plan: e.plan ?? v.plan,
     delta: v.delta, iv: v.iv, buyShare: v.buyShare, buyShareEstimated: v.buyShareEstimated,
-    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays,
+    dte: v.dte, bid: v.bid, ask: v.ask, earningsInDays: v.earningsInDays, openInterest: v.openInterest, dayVolume: v.dayVolume, learned: v.learned ?? e.learned ?? null, oiVerdict: v.oiVerdict ?? e.oiVerdict ?? null,
     maxMidSinceGo: e.goAt && mid !== null ? Math.max(e.maxMidSinceGo ?? mid, mid) : e.maxMidSinceGo ?? null,
   };
 }

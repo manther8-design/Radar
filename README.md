@@ -195,3 +195,10 @@ Watch screen opens on **ملخص الصفوف**: one compact row (26 px) per sto
 - Fix: followed contracts no longer freeze when their price leaves the scan range (keep= ids on chain requests).
 - Market day-type radar (SPY/QQQ/IWM + breadth): trend-down / trend-up / chop banner; blocks counter-trend entries, boosts with-trend ones, earlier entries on trend days; sound + notification + Telegram.
 - GO signals: chime + browser notification + Telegram.
+
+## v4.1.0
+- Pre-market options session (Cboe GTH 07:30–09:25 ET) with stricter entry rules.
+- Paper simulation of every GO (ask in, bid out) + performance tab (by hour/conviction/day type/session/symbol).
+- Next-day OI confirmation, learning loop (bounded ±10 adjustments, calibration table).
+- GEX levels (call/put walls, gamma flip), pre-market scanner (+Telegram 09:00 ET), FOMC/CPI entry blocks.
+- See docs/HUNTING_LEVELS_1_2.md.

@@ -117,6 +117,7 @@ function SessionTerminal() {
     void import("@/lib/store/radar40Store").then((m) => m.useRadar40Store.persist.rehydrate());
     void import("@/lib/store/riskStore").then((m) => m.useRiskStore.persist.rehydrate());
     void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
+    void import("@/lib/store/learnStore").then(async (m) => { await m.useLearnStore.persist.rehydrate(); m.useLearnStore.getState().rebuildModel(); });
   }, []);
 
   useLayoutEffect(() => {

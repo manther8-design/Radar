@@ -29,6 +29,14 @@ import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 import { evaluateEntry, tapeFromBars, type EntrySignal, type UnderlyingTape } from "@/lib/options/entrySignal";
 import { computeDayType, readIndex, regimeAdjust, INDEX_SYMBOLS, type DayType } from "@/lib/options/marketRegime";
+import { optionsSession, sessionStartMinute, isWeekdayNy, type OptionsSession } from "@/lib/options/session";
+import { useLearnStore } from "@/lib/store/learnStore";
+import { learnedAdjustment } from "@/lib/options/learning";
+import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
+import { parseOcc } from "@/lib/options/occ";
+import { gexNotes, type GexLevels } from "@/lib/options/gex";
+import { eventBlockAt } from "@/lib/options/catalysts";
+import { PREMARKET_UNIVERSE, rankPremarket, type PremarketInput, type PremarketPick } from "@/lib/options/premarket";
 
 /** Max underlyings the options hunter scans (each costs one chain request per cycle). */
 export const MAX_HUNTER_SYMBOLS = 25;
@@ -69,6 +77,13 @@ interface OptionsHunterState {
   market: MarketContext | null;
   /** Whole-market day type (trend down / up / chop) from SPY·QQQ·IWM + breadth. */
   dayType: DayType | null;
+  /** Current options session (PRE / RTH / …). */
+  session: OptionsSession;
+  /** Approximate dealer-gamma levels per underlying (ThetaData). */
+  gex: Record<string, GexLevels>;
+  /** Pre-market scanner result (04:00–09:30 ET). */
+  premarket: { picks: PremarketPick[]; at: number; date: string } | null;
+  scanPremarket: () => Promise<void>;
   /** Server-side live equity flow per watchlist symbol (null = no prints yet). */
   underlyingFlows: Record<string, UnderlyingFlowSummary | null>;
   telegram: { configured: boolean; tokenSet: boolean; lastError: string | null; sent: number };
@@ -266,6 +281,37 @@ function underlyingContext(symbol: string, chainPrice: number | null): Underlyin
   };
 }
 
+let gexBusy = false;
+let lastGexAt = 0;
+let premarketBusy = false;
+let lastPremarketAt = 0;
+let premarketTelegramDate = "";
+const earningsCache = new Map<string, { date: string; at: number | null }>();
+
+/** GEX levels for the indices + the board's underlyings (every 10 min, background). */
+async function refreshGex(symbols: string[]): Promise<Record<string, GexLevels>> {
+  const out: Record<string, GexLevels> = {};
+  for (const sym of symbols) {
+    try {
+      const { status, body } = await getJson(`/api/options/gex/${encodeURIComponent(sym)}`);
+      if (status === 200 && body.gex) out[sym] = body.gex as GexLevels;
+      if (status === 501) break; // provider doesn't support GEX
+    } catch { /* skip */ }
+  }
+  return out;
+}
+
+async function earningsAtFor(sym: string, today: string): Promise<number | null> {
+  const c = earningsCache.get(sym);
+  if (c && c.date === today) return c.at;
+  try {
+    const { body } = await getJson(`/api/earnings/${encodeURIComponent(sym)}`);
+    const at = typeof body.earningsAt === "number" ? body.earningsAt : null;
+    earningsCache.set(sym, { date: today, at });
+    return at;
+  } catch { return null; }
+}
+
 export const useOptionsHunterStore = create<OptionsHunterState>()(
   persist(
     (set, get) => {
@@ -297,7 +343,8 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               // Followed contracts keep updating even after their price leaves the scan range:
               // the board's ideas + this stock's 40 strongest tracked rows.
               const strongest = (get().snapshot?.rows ?? []).filter((r) => r.contract.underlying === u).sort((a, b) => b.early.score - a.early.score).slice(0, 40).map((r) => r.contract.id);
-              const keepIds = [...new Set([...useTopBoardStore.getState().board.entries.filter((e) => e.underlying === u).map((e) => e.id), ...strongest])].slice(0, 120);
+              const learnIds = useLearnStore.getState().followIds().filter((id) => parseOcc(id)?.underlying === u);
+              const keepIds = [...new Set([...useTopBoardStore.getState().board.entries.filter((e) => e.underlying === u).map((e) => e.id), ...learnIds, ...strongest])].slice(0, 160);
               if (keepIds.length) q.set("keep", keepIds.join(","));
               const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
               if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
@@ -404,15 +451,38 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               void postJson("/api/notify/telegram", { kind: "report", report: buildDailyReport(mem.all(), date, isTest) }).catch(() => undefined);
             }
           }
-          // Daily Top-10: real (non-TEST) data only, during US trading hours (09:30–16:00 NY).
-          if (!isTest && nyMin >= 9 * 60 + 30 && nyMin <= 16 * 60) {
+          // Top board: real (non-TEST) data only, during the options sessions:
+          // pre-market GTH 07:30–09:25 (select names) and regular 09:30–16:00 NY.
+          const session: OptionsSession = optionsSession(nyMin, isWeekdayNy(t));
+          set({ session });
+          if (!isTest && (session === "PRE" || session === "RTH") && !gexBusy && t - lastGexAt > 10 * 60_000) {
+            gexBusy = true; lastGexAt = t;
+            const syms = [...new Set(["SPY", "QQQ", ...useTopBoardStore.getState().board.entries.map((e) => e.underlying)])].slice(0, 8);
+            void refreshGex(syms).then((g) => { if (Object.keys(g).length) set((st) => ({ gex: { ...st.gex, ...g } })); }).finally(() => { gexBusy = false; });
+          }
+          if (isWeekdayNy(t) && nyMin >= 4 * 60 && nyMin < 9 * 60 + 30 && t - lastPremarketAt > 5 * 60_000) void get().scanPremarket();
+          // Paper trades & next-day OI checks follow live chain data (real data only).
+          if (!isTest) {
+            const ls = useLearnStore.getState();
+            const today = nyTradingDate(t);
+            const bids: Record<string, number | null> = {};
+            const oiData: Record<string, { oi: number | null; volume: number | null }> = {};
+            for (const r of snap.rows) {
+              bids[r.contract.id] = r.metrics.bid;
+              oiData[r.contract.id] = { oi: r.metrics.openInterest, volume: r.metrics.dayVolume };
+            }
+            if (session === "PRE" || session === "RTH" || session === "POST") ls.updateTrades(bids, t, today, nyMin);
+            if (nyMin >= 7 * 60) ls.updateOi(oiData, today);
+          }
+          if (!isTest && (session === "PRE" || session === "RTH")) {
+            const startMin = sessionStartMinute(session);
             // Whole-market day type: SPY / QQQ / IWM tape + breadth of the watchlist.
             for (const ix of INDEX_SYMBOLS) if (t - (yahooCtx.get(ix)?.at ?? 0) > MARKET_INTERVAL_MS) await refreshYahoo(ix);
             const tapeOf = (sym: string): UnderlyingTape | null => {
               const y = yahooCtx.get(sym);
               const sf = serverFlows[sym];
               const lf = sf && Date.now() - sf.timestamp < 120_000 ? sf : null;
-              return y?.bars ? tapeFromBars(y.bars, lf?.lastPrice ?? null, lf ? lf.imbalance300 : null, t, nyMinutes, sameNyDay) : null;
+              return y?.bars ? tapeFromBars(y.bars, lf?.lastPrice ?? null, lf ? lf.imbalance300 : null, t, nyMinutes, sameNyDay, startMin) : null;
             };
             const idx = INDEX_SYMBOLS.map((ix) => { const tp = tapeOf(ix); return tp ? readIndex(ix, tp, yahooCtx.get(ix)?.prevClose ?? null) : null; }).filter((x): x is NonNullable<typeof x> => x !== null);
             const watchTapes = s.watchlist.filter((w) => !(INDEX_SYMBOLS as readonly string[]).includes(w)).map(tapeOf).filter((x): x is UnderlyingTape => x !== null);
@@ -425,7 +495,15 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               notify(title, dayType.reasons.slice(0, 2).join(" · "), `regime-${dayType.kind}`, !get().soundOn);
               if (tg.configured && useTopBoardStore.getState().telegramOn) void postJson("/api/notify/telegram", { kind: "regime", regime: { kind: dayType.kind, strength: dayType.strength, reasons: dayType.reasons.slice(0, 6) } }).catch(() => undefined);
             }
-            const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints }).map((v) => {
+            const ls = useLearnStore.getState();
+            const hourKey = String(Math.floor(nyMin / 60)).padStart(2, "0");
+            const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints }).map((v0) => {
+              // Next-day OI evidence + what paper trades taught us (bounded ±10).
+              let v = v0;
+              const oi = ls.oiVerdictFor(v.contractId);
+              if (oi) v = { ...v, oiVerdict: oi.verdict, conviction: Math.max(0, Math.min(100, v.conviction + (oi.verdict === "OPENED" ? 6 : oi.verdict === "CLOSED" ? -4 : 0))) };
+              const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED" });
+              if (learned.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + learned.adjust)), learned };
               const adj = regimeAdjust(dayType.kind, v.right);
               if (!adj) return v;
               const conviction = Math.max(0, Math.min(100, v.conviction + adj));
@@ -434,21 +512,33 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             }).sort((a, b) => b.conviction - a.conviction);
             const tb = useTopBoardStore.getState();
             const events = tb.apply(views, t, nyTradingDate(t));
+            if (events.length) ls.watchOi(events.map((ev) => ({ contractId: ev.entry.id, underlying: ev.entry.underlying, label: ev.entry.label, date: nyTradingDate(t), oi: ev.entry.openInterest ?? 0, volume: ev.entry.dayVolume ?? 0 })));
             // Entry signals for the board's ideas (when to enter / at what price).
             const mkt = get().market;
             const signals: Record<string, EntrySignal> = {};
             for (const e of useTopBoardStore.getState().board.entries) {
-              const y = yahooCtx.get(e.underlying);
-              const sf = serverFlows[e.underlying];
-              const liveFlow = sf && Date.now() - sf.timestamp < 120_000 ? sf : null;
-              const tape = y?.bars ? tapeFromBars(y.bars, liveFlow?.lastPrice ?? null, liveFlow ? liveFlow.imbalance300 : null, t, nyMinutes, sameNyDay) : null;
+              const tape = tapeOf(e.underlying);
               signals[e.id] = evaluateEntry({
                 right: e.right, ask: e.ask, bid: e.bid, mid: e.lastMid, entryMid: e.entryMid, plan: e.plan, checks: e.checks, buyShare: e.buyShare,
                 dte: e.dte, earningsInDays: e.earningsInDays ?? null, marketModifier: mkt ? (e.right === "call" ? mkt.callModifier : mkt.putModifier) : null,
-                dayType: dayType.kind,
+                dayType: dayType.kind, session,
+                eventBlock: eventBlockAt(nyTradingDate(t), nyMin),
+                extraNotes: (() => { const g = get().gex[e.underlying]; return g && tape?.price ? gexNotes(g, e.right, tape.price) : []; })(),
+                learnedNote: e.learned?.adjust ? `التعلّم من النتائج: ${e.learned.adjust > 0 ? "+" : ""}${e.learned.adjust} (${e.learned.reasons[0] ?? ""})` : null,
               }, tape, nyMin, useTopBoardStore.getState().riskDollars, t);
             }
             const fired = useTopBoardStore.getState().applySignals(signals, t);
+            for (const e of fired) {
+              const sig = e.signal;
+              const ask = e.goAsk ?? e.ask;
+              if (!sig || !ask || sig.stop === null || sig.target === null) continue;
+              const features: PaperFeatures = {
+                conviction: e.conviction, okCount: sig.okCount, dayType: dayType.kind, session, hour: hourKey, right: e.right, underlying: e.underlying,
+                dteBucket: dteBucket(e.dte), premiumBucket: premiumBucket(ask), passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
+                buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
+              };
+              ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features });
+            }
             if (fired.length) {
               if (get().soundOn) playChime("buy");
               for (const e of fired.slice(0, 3)) notify(`🚀 ادخل · ${e.label}`, e.signal?.headline ?? e.thesis, `go-${e.id}`, !get().soundOn);
@@ -484,7 +574,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       };
       return {
         running: false, feedState: "idle", feedMessage: null, testMode: false, provider: null, tradeLevelAvailable: null,
-        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null,
+        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null, session: "CLOSED", gex: {}, premarket: null,
         premiumMin: 0.1, premiumMax: 0.3, dteMin: 3, dteMax: 45, sortKey: "early", filters: DEFAULT_FILTERS,
         snapshot: null, alerts: [], market: null, underlyingFlows: {}, outcomes: null, lastCycleAt: null, soundOn: false,
         telegram: { configured: false, tokenSet: false, lastError: null, sent: 0 },
@@ -520,6 +610,55 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           if (timer) clearTimeout(timer);
           timer = null;
           set({ running: false, feedState: "idle" });
+        },
+        scanPremarket: async () => {
+          if (premarketBusy) return;
+          premarketBusy = true; lastPremarketAt = Date.now();
+          try {
+            const now = Date.now();
+            const today = nyTradingDate(now);
+            const syms = [...new Set([...get().watchlist, ...PREMARKET_UNIVERSE])].slice(0, 45);
+            const opened = new Map<string, number>();
+            for (const w of useLearnStore.getState().oiWatch) if (w.verdict === "OPENED" && w.checkedDate === today) opened.set(w.underlying, (opened.get(w.underlying) ?? 0) + 1);
+            const liveSyms = new Set((get().snapshot?.rows ?? []).filter((r) => (r.metrics.dayVolume ?? 0) > 0).map((r) => r.contract.underlying));
+            const inputs: PremarketInput[] = [];
+            for (const sym of syms) {
+              try {
+                const { status, body } = await getJson(`/api/yahoo/chart/${encodeURIComponent(sym)}?interval=5m&range=5d`);
+                if (status !== 200) continue;
+                const r = (body.chart as { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<{ close?: (number | null)[]; volume?: (number | null)[] }> } }> })?.result?.[0];
+                const ts = r?.timestamp ?? [], q = r?.indicators?.quote?.[0];
+                let prevClose: number | null = null, price: number | null = null, pmVol = 0, refVol: number | null = null, lastDay = "";
+                const days = new Map<string, number>();
+                for (let i = 0; i < ts.length; i++) {
+                  const ms = ts[i] * 1000, c = q?.close?.[i], v = q?.volume?.[i] ?? 0;
+                  if (typeof c !== "number") continue;
+                  const d = nyTradingDate(ms), m = nyMinutes(ms);
+                  if (d === today) { price = c; if (m < 9 * 60 + 30) pmVol += v || 0; continue; }
+                  if (m >= 9 * 60 + 30 && m < 16 * 60) { prevClose = c; lastDay = d; }
+                  if (m >= 9 * 60 + 30 && m < 10 * 60) days.set(d, (days.get(d) ?? 0) + (v || 0));
+                }
+                if (lastDay) refVol = days.get(lastDay) ?? null;
+                inputs.push({ symbol: sym, prevClose, price, premarketVolume: pmVol, refVolume: refVol, earningsToday: false, oiOpened: opened.get(sym) ?? 0, optionsLivePre: get().session === "PRE" && liveSyms.has(sym) });
+              } catch { /* skip */ }
+            }
+            let picks = rankPremarket(inputs);
+            // Earnings only for the top candidates (cached per day).
+            for (const p of picks.slice(0, 15)) {
+              const at = await earningsAtFor(p.symbol, today);
+              if (at && nyTradingDate(at) === today) {
+                const inp = inputs.find((x) => x.symbol === p.symbol)!;
+                inp.earningsToday = true;
+              }
+            }
+            picks = rankPremarket(inputs);
+            set({ premarket: { picks, at: now, date: today } });
+            const tg = get().telegram;
+            if (tg.configured && useTopBoardStore.getState().telegramOn && nyMinutes(now) >= 9 * 60 && premarketTelegramDate !== today && picks.length) {
+              premarketTelegramDate = today;
+              void postJson("/api/notify/telegram", { kind: "premarket", picks: picks.slice(0, 8).map((p) => ({ symbol: p.symbol, score: p.score, gapPct: p.gapPct, reasons: p.reasons })) }).catch(() => undefined);
+            }
+          } finally { premarketBusy = false; }
         },
         setWatchlist: (symbols) => {
           const clean = [...new Set(symbols.map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,9}$/.test(x)))].slice(0, MAX_HUNTER_SYMBOLS);

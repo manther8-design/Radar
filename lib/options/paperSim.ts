@@ -1,0 +1,136 @@
+/**
+ * Paper simulation of every GO signal — the honest scorekeeper.
+ * Fill at the ASK when the signal fires, exit at the BID (what you'd really
+ * get): stop, target, or time exit (max 3 trading days / day before expiry).
+ * Every trade keeps the features that produced it so the learning step can
+ * tell which conditions actually pay.
+ */
+export type PaperStatus = "OPEN" | "WIN" | "LOSS" | "TIME";
+
+export interface PaperFeatures {
+  conviction: number;
+  okCount: number;
+  dayType: string;
+  session: string;
+  /** NY hour bucket of the entry, e.g. "09", "10", … */
+  hour: string;
+  right: "call" | "put";
+  underlying: string;
+  dteBucket: "0-2" | "3-7" | "8-21" | "22+";
+  premiumBucket: "<0.5" | "0.5-1" | "1-2" | "2+";
+  /** Analyst checks that passed (keys). */
+  passed: string[];
+  buyShareEstimated: boolean;
+  oiConfirmed: boolean;
+}
+
+export interface PaperTrade {
+  id: string;
+  contractId: string;
+  label: string;
+  entryAt: number;
+  entryDate: string;
+  entry: number;
+  stop: number;
+  target: number;
+  expiration: string;
+  status: PaperStatus;
+  exitAt: number | null;
+  exit: number | null;
+  /** Highest bid seen while open (best achievable exit). */
+  maxBid: number;
+  lastBid: number | null;
+  lastAt: number;
+  features: PaperFeatures;
+}
+
+export const MAX_HOLD_TRADING_DAYS = 3;
+
+export const dteBucket = (d: number): PaperFeatures["dteBucket"] => (d <= 2 ? "0-2" : d <= 7 ? "3-7" : d <= 21 ? "8-21" : "22+");
+export const premiumBucket = (p: number): PaperFeatures["premiumBucket"] => (p < 0.5 ? "<0.5" : p < 1 ? "0.5-1" : p < 2 ? "1-2" : "2+");
+
+export function openPaperTrade(x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures }): PaperTrade {
+  return {
+    id: `${x.contractId}|${x.now}`, contractId: x.contractId, label: x.label, entryAt: x.now, entryDate: x.date,
+    entry: x.ask, stop: x.stop, target: x.target, expiration: x.expiration, status: "OPEN",
+    exitAt: null, exit: null, maxBid: 0, lastBid: null, lastAt: x.now, features: x.features,
+  };
+}
+
+/** Count NY trading days (Mon–Fri) strictly after `fromDate` up to and including `toDate` (YYYY-MM-DD). */
+export function tradingDaysBetween(fromDate: string, toDate: string): number {
+  let n = 0;
+  const d = new Date(`${fromDate}T12:00:00Z`);
+  const end = new Date(`${toDate}T12:00:00Z`).getTime();
+  while (true) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getTime() > end) break;
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
+}
+
+/**
+ * Advance an open trade with the latest bid. `today` is the NY date and
+ * `nyMinute` the NY time; time exits happen at/after 15:50.
+ */
+export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number, today: string, nyMinute: number): PaperTrade {
+  if (t.status !== "OPEN") return t;
+  const next: PaperTrade = { ...t };
+  if (bid !== null && bid >= 0) {
+    next.lastBid = bid; next.lastAt = now; next.maxBid = Math.max(t.maxBid, bid);
+    if (bid >= t.target) return { ...next, status: "WIN", exit: t.target, exitAt: now };
+    if (bid <= t.stop) return { ...next, status: "LOSS", exit: bid, exitAt: now };
+  }
+  const held = tradingDaysBetween(t.entryDate, today);
+  const expiresToday = t.expiration <= today;
+  const lastDay = held >= MAX_HOLD_TRADING_DAYS - 1 || expiresToday || tradingDaysBetween(today, t.expiration) <= 1;
+  if (lastDay && nyMinute >= 15 * 60 + 50) {
+    const exit = next.lastBid ?? 0;
+    return { ...next, status: "TIME", exit, exitAt: now };
+  }
+  return next;
+}
+
+export const returnPct = (t: PaperTrade): number | null => (t.exit !== null && t.entry > 0 ? (t.exit / t.entry - 1) * 100 : null);
+
+export interface BucketStat { key: string; n: number; wins: number; winRate: number; avgReturn: number }
+export interface PaperStats {
+  closed: number; open: number; wins: number; winRate: number; avgReturn: number; profitFactor: number | null; expectancy: number;
+  byHour: BucketStat[]; bySymbol: BucketStat[]; byConviction: BucketStat[]; byDayType: BucketStat[]; bySession: BucketStat[]; byRight: BucketStat[];
+}
+
+const win = (t: PaperTrade) => (returnPct(t) ?? 0) > 0;
+
+function bucket(trades: PaperTrade[], keyOf: (t: PaperTrade) => string): BucketStat[] {
+  const m = new Map<string, PaperTrade[]>();
+  for (const t of trades) { const k = keyOf(t); m.set(k, [...(m.get(k) ?? []), t]); }
+  return [...m.entries()].map(([key, ts]) => {
+    const wins = ts.filter(win).length;
+    return { key, n: ts.length, wins, winRate: wins / ts.length, avgReturn: ts.reduce((s, t) => s + (returnPct(t) ?? 0), 0) / ts.length };
+  }).sort((a, b) => b.n - a.n);
+}
+
+export const convictionBand = (c: number) => (c >= 80 ? "80+" : c >= 70 ? "70-79" : c >= 60 ? "60-69" : "<60");
+
+export function paperStats(trades: PaperTrade[]): PaperStats {
+  const closed = trades.filter((t) => t.status !== "OPEN");
+  const wins = closed.filter(win).length;
+  const rets = closed.map((t) => returnPct(t) ?? 0);
+  const gain = rets.filter((r) => r > 0).reduce((a, b) => a + b, 0);
+  const loss = -rets.filter((r) => r < 0).reduce((a, b) => a + b, 0);
+  return {
+    closed: closed.length, open: trades.length - closed.length, wins,
+    winRate: closed.length ? wins / closed.length : 0,
+    avgReturn: closed.length ? rets.reduce((a, b) => a + b, 0) / closed.length : 0,
+    profitFactor: loss > 0 ? gain / loss : gain > 0 ? null : null,
+    expectancy: closed.length ? rets.reduce((a, b) => a + b, 0) / closed.length : 0,
+    byHour: bucket(closed, (t) => t.features.hour).sort((a, b) => a.key.localeCompare(b.key)),
+    bySymbol: bucket(closed, (t) => t.features.underlying),
+    byConviction: bucket(closed, (t) => convictionBand(t.features.conviction)).sort((a, b) => b.key.localeCompare(a.key)),
+    byDayType: bucket(closed, (t) => t.features.dayType),
+    bySession: bucket(closed, (t) => t.features.session),
+    byRight: bucket(closed, (t) => t.features.right),
+  };
+}

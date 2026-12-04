@@ -8,6 +8,9 @@ import * as React from "react";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
 import { RegimeBanner } from "@/components/RegimeBanner";
+import { SESSION_LABEL } from "@/lib/options/session";
+import { upcomingEvents } from "@/lib/options/catalysts";
+import { OI_VERDICT_AR, type OiVerdict } from "@/lib/options/oiConfirm";
 import { changePct, effective, maxGainPct, gainSinceGoPct, MIN_CONVICTION_TO_ENTER, REPLACE_MARGIN, type TopEntry } from "@/lib/options/topBoard";
 import type { EntryState } from "@/lib/options/entrySignal";
 import type { CheckStatus } from "@/lib/options/analyst";
@@ -101,6 +104,15 @@ function EntryCard({ e, rank, open, onToggle, now }: { e: TopEntry; rank: number
                 </div>
               </>
             ) : null}
+            {e.oiVerdict || e.learned?.reasons.length ? (
+              <>
+                <h4>أدلة إضافية</h4>
+                <ul className="t10-list">
+                  {e.oiVerdict ? <li>تأكيد أمس: {OI_VERDICT_AR[e.oiVerdict as OiVerdict] ?? e.oiVerdict}</li> : null}
+                  {e.learned?.reasons.map((r, i) => <li key={i}>من نتائج المحاكاة: {r}</li>)}
+                </ul>
+              </>
+            ) : null}
             <div className="t10-meta">
               دخل القائمة {hhmm(e.addedAt)} NY بقوة {e.convictionAtAdd} · أعلى قوة {e.peakConviction} · سعر الدخول {e.entryMid ?? "—"} · الآن {e.lastMid ?? "—"}
               {e.upgradedFrom.length ? <> · رُقّي من {e.upgradedFrom.join("، ")}</> : null}
@@ -124,6 +136,7 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
   const maxPremium = useTopBoardStore((s) => s.maxPremium);
   const setMaxPremium = useTopBoardStore((s) => s.setMaxPremium);
   const scanMax = useOptionsHunterStore((s) => s.premiumMax);
+  const session = useOptionsHunterStore((s) => s.session);
   const [priceText, setPriceText] = React.useState("");
   React.useEffect(() => { setPriceText(String(maxPremium)); }, [maxPremium]);
   const [filter, setFilter] = React.useState<Filter>("all");
@@ -143,7 +156,7 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
     <div className="t10">
       <div className="t10-top">
         <div>
-          <b>🏆 أقوى {topN} فرصة اليوم</b> <small className="t10-date">({all.length}/{topN})</small> <span className="t10-date">{board.date || "—"}</span>
+          <b>🏆 أقوى {topN} فرصة اليوم</b> <small className="t10-date">({all.length}/{topN}) · {SESSION_LABEL[session]}</small> <span className="t10-date">{board.date || "—"}</span>
           <p className="t10-help">
             المحلل يفحص كل عقد بسبعة أسئلة (مال جديد؟ شراء أم بيع؟ السهم يؤكد؟ قابل للتداول؟ الحركة واقعية؟ التوقيت؟ المخاطر؟)،
             ويختار أفضل العقود بسعر لا يزيد عن ${maxPremium} ({Math.round(maxPremium * 100)}$ للعقد). تدخل الفرصة بقوة {MIN_CONVICTION_TO_ENTER}+، وتستبدل الأضعف فقط إذا تفوقت عليه بـ {REPLACE_MARGIN} نقاط.
@@ -159,6 +172,11 @@ export function Top10Board({ testMode }: { testMode: boolean }) {
         </div>
       </div>
       <RegimeBanner />
+      {(() => {
+        const d = now ? new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "";
+        const ev = d ? upcomingEvents(d, 1) : [];
+        return ev.length ? <div className="t10-note">📅 {ev.map((e) => `${e.date === d ? "اليوم" : "غداً"}: ${e.label}`).join(" · ")} — الدخول يتوقف تلقائياً قبل الإعلان بـ 15 دقيقة وبعده بـ 20 دقيقة.</div> : null;
+      })()}
       {scanMax * 1.5 < maxPremium ? <div className="t10-note">نطاق سعر الماسح (حتى ${scanMax}) أضيق من أقصى سعر للقائمة (${maxPremium}) — وسّع «نطاق السعر» أعلى الماسح ليرى عقوداً حتى ${maxPremium}.</div> : null}
       <div className="t10-filters">
         {([["all", `الكل ${all.length}`], ["go", `🚀 ادخل ${counts.go}`], ["armed", `قريبة ${counts.armed}`], ["call", `كول ${counts.call}`], ["put", `بوت ${counts.put}`]] as Array<[Filter, string]>).map(([k, l]) => (

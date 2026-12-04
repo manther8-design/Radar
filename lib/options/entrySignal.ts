@@ -52,6 +52,14 @@ export interface EntryInput {
   marketModifier: number | null;
   /** Whole-market day type from the index radar. */
   dayType?: "TREND_DOWN" | "TREND_UP" | "CHOP" | "UNKNOWN";
+  /** Options session (pre-market rules are stricter). */
+  session?: "CLOSED" | "PRE" | "GAP" | "RTH" | "POST";
+  /** Scheduled macro event that blocks new entries now (e.g. FOMC decision). */
+  eventBlock?: string | null;
+  /** Learned adjustment note (from paper-trade history), shown only. */
+  learnedNote?: string | null;
+  /** Extra context notes (GEX levels, catalysts). */
+  extraNotes?: string[];
 }
 
 export interface EntryConfirmation { key: string; label: string; ok: boolean | null }
@@ -122,7 +130,7 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   // Unknown items can't confirm; require 4/5, or all-but-one of what is known when data is missing.
   let needed = Math.min(MIN_CONFIRMATIONS, Math.max(3, known - 1));
   // With the whole market moving the same way, one confirmation less is enough.
-  if ((inp.dayType === "TREND_DOWN" && !call) || (inp.dayType === "TREND_UP" && call)) needed = Math.max(3, needed - 1);
+  if (((inp.dayType === "TREND_DOWN" && !call) || (inp.dayType === "TREND_UP" && call)) && inp.session !== "PRE") needed = Math.max(3, needed - 1);
 
   // Trigger & invalidation on the underlying
   if (tape && price !== null) {
@@ -146,13 +154,22 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
 
   // Time & event blocks
   const block = (why: string) => { base.state = "BLOCKED"; base.headline = why; return base; };
+  const sess = inp.session ?? "RTH";
+  if (sess === "CLOSED" || sess === "POST") return block("السوق مغلق");
+  if (sess === "GAP") return block("توقف 9:25–9:30 — الخيارات لا تتداول، انتظر الافتتاح");
+  if (inp.eventBlock) return block(inp.eventBlock);
+  if (sess === "PRE") {
+    if (nyMinute < 7 * 60 + 40) return block("أول 10 دقائق من جلسة ما قبل الافتتاح");
+    const spr = inp.ask && inp.bid && inp.ask > 0 ? ((inp.ask - inp.bid) / ((inp.ask + inp.bid) / 2)) * 100 : null;
+    if (spr === null || spr > 15) return block(`ما قبل الافتتاح: السبريد ${spr === null ? "غير معروف" : spr.toFixed(0) + "%"} واسع — انتظر`);
+    notes.push("جلسة ما قبل الافتتاح: سيولة أقل — استخدم أمر محدد السعر (Limit) فقط");
+  }
   const withTrend = (inp.dayType === "TREND_DOWN" && !call) || (inp.dayType === "TREND_UP" && call);
   const againstTrend = (inp.dayType === "TREND_DOWN" && call) || (inp.dayType === "TREND_UP" && !call);
   if (againstTrend) return block(inp.dayType === "TREND_DOWN" ? "السوق في هبوط عام — لا كول اليوم" : "السوق في صعود عام — لا بوت اليوم");
   // Trend days move from the open: allow entries 5 min after the bell instead of 10.
-  if (nyMinute < 9 * 60 + (withTrend ? 35 : 40)) return block(withTrend ? "أول 5 دقائق — انتظر أول شمعة" : "أول 10 دقائق من الافتتاح — انتظر استقرار السبريد");
+  if (sess === "RTH" && nyMinute < 9 * 60 + (withTrend ? 35 : 40)) return block(withTrend ? "أول 5 دقائق — انتظر أول شمعة" : "أول 10 دقائق من الافتتاح — انتظر استقرار السبريد");
   if (nyMinute >= 15 * 60 + 30 && inp.dte < 2) return block("آخر 30 دقيقة لعقد ينتهي خلال يومين — مخاطرة عالية");
-  if (nyMinute >= 16 * 60) return block("السوق مغلق");
   if (inp.earningsInDays !== null && inp.earningsInDays >= 0 && inp.earningsInDays <= 1) return block("أرباح الشركة خلال يوم — التذبذب قد ينهار بعدها");
   if (!tape || price === null) { base.headline = "بانتظار بيانات السهم اللحظية"; return base; }
 
@@ -179,6 +196,8 @@ export function evaluateEntry(inp: EntryInput, tape: UnderlyingTape | null, nyMi
   } else {
     base.headline = base.trigger ? `انتظر ${base.trigger.text} عند ${base.trigger.level} (${pct(base.distancePct ?? 0)})` : "انتظر مستوى دخول واضح";
   }
+  if (inp.learnedNote) notes.push(inp.learnedNote);
+  for (const n of inp.extraNotes ?? []) notes.push(n);
   if (tape.relVol15 !== null && tape.relVol15 < 0.7) notes.push("حجم السهم ضعيف الآن — الاختراقات أقل موثوقية");
   if (base.contracts === 0 && ask && stop !== null) notes.push(`مبلغ المخاطرة ${riskDollars}$ أقل من مخاطرة عقد واحد (${Math.round((ask - stop) * 100)}$)`);
   return base;
@@ -192,8 +211,10 @@ export function tapeFromBars(
   now: number,
   nyMinuteOf: (t: number) => number,
   sameNyDay: (a: number, b: number) => boolean,
+  /** Session start in NY minutes: 09:30 regular, 07:30 for the pre-market options session. */
+  startMinute = 9 * 60 + 30,
 ): UnderlyingTape | null {
-  const sess = bars.filter((b) => sameNyDay(b.t, now) && nyMinuteOf(b.t) >= 9 * 60 + 30 && nyMinuteOf(b.t) < 16 * 60 && b.c > 0);
+  const sess = bars.filter((b) => sameNyDay(b.t, now) && nyMinuteOf(b.t) >= startMinute && nyMinuteOf(b.t) < 16 * 60 && b.c > 0);
   if (!sess.length) return null;
   let pv = 0, vv = 0;
   for (const b of sess) { const tp = (b.h + b.l + b.c) / 3; pv += tp * b.v; vv += b.v; }

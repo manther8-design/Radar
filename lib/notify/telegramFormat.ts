@@ -94,3 +94,14 @@ export function formatRegime(kind: "TREND_DOWN" | "TREND_UP", strength: number, 
   lines.push("<i>تحليل فقط — ليس توصية</i>");
   return lines.join("\n").slice(0, 3900);
 }
+
+/** Pre-market scanner summary (once per day). */
+export function formatPremarket(picks: Array<{ symbol: string; score: number; gapPct: number | null; reasons: string[] }>): string {
+  const lines = ["🌅 <b>ماسح ما قبل الافتتاح</b>"];
+  for (const p of picks.slice(0, 8)) {
+    const g = p.gapPct === null ? "" : ` ${p.gapPct >= 0 ? "▲" : "▼"}${Math.abs(p.gapPct).toFixed(2)}%`;
+    lines.push(`<b>${esc(p.symbol)}</b>${esc(g)} · ${esc(p.score)} — ${esc(p.reasons.slice(0, 3).join("، "))}`);
+  }
+  lines.push("<i>تحليل فقط — ليس توصية</i>");
+  return lines.join("\n").slice(0, 3900);
+}

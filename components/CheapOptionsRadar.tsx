@@ -2,6 +2,8 @@
 
 import { Top10Board } from "@/components/Top10Board";
 import { HunterWatchlistEditor } from "@/components/HunterWatchlistEditor";
+import { PremarketScanner } from "@/components/PremarketScanner";
+import { PaperPerformance } from "@/components/PaperPerformance";
 import React from "react";
 import { useOptionsHunterStore, type HunterSortKey } from "@/lib/store/optionsHunterStore";
 import type { HunterRow } from "@/lib/options/hunterEngine";
@@ -15,9 +17,11 @@ import { underlyingHeat } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
 
-type Tab = "top10" | "hot" | "early" | "whale" | "accel" | "awakening" | "strikes" | "traps" | "lifecycle" | "alerts" | "memory" | "report";
+type Tab = "top10" | "premarket" | "perf" | "hot" | "early" | "whale" | "accel" | "awakening" | "strikes" | "traps" | "lifecycle" | "alerts" | "memory" | "report";
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "top10", label: "🏆 أقوى 10 اليوم" },
+  { id: "top10", label: "🏆 أقوى الفرص" },
+  { id: "premarket", label: "🌅 ما قبل الافتتاح" },
+  { id: "perf", label: "📊 الأداء والتعلّم" },
   { id: "hot", label: "🔥 الأسهم الساخنة" }, { id: "early", label: "Top Early" }, { id: "whale", label: "Whale Radar" }, { id: "accel", label: "Acceleration" },
   { id: "awakening", label: "Awakening" }, { id: "strikes", label: "Multi-Strike" }, { id: "traps", label: "Trap Detection" },
   { id: "lifecycle", label: "Lifecycle" }, { id: "alerts", label: "Alerts" }, { id: "memory", label: "Memory" }, { id: "report", label: "تقرير اليوم" },
@@ -154,7 +158,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         <>
           {st.feedMessage && <p className="cor-warn">{st.feedMessage}</p>}
           <nav className="cor-tabs">{TABS.map((t) => <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>{t.label}{t.id === "alerts" && st.alerts.length ? ` (${st.alerts.length})` : ""}</button>)}</nav>
-          {tab === "top10" ? <Top10Board testMode={st.testMode} /> : tab === "hot" ? <HotView onPick={(sym) => { st.setFilters({ symbol: sym }); setTab("early"); }} /> : tab === "strikes" ? <StrikesView /> : tab === "report" ? <ReportView /> : tab === "alerts" ? <AlertsView /> : tab === "memory" ? <MemoryView /> : tab === "lifecycle" ? <LifecycleView rows={rows} onSelect={setSelected} /> : (
+          {tab === "top10" ? <Top10Board testMode={st.testMode} /> : tab === "premarket" ? <PremarketScanner /> : tab === "perf" ? <PaperPerformance /> : tab === "hot" ? <HotView onPick={(sym) => { st.setFilters({ symbol: sym }); setTab("early"); }} /> : tab === "strikes" ? <StrikesView /> : tab === "report" ? <ReportView /> : tab === "alerts" ? <AlertsView /> : tab === "memory" ? <MemoryView /> : tab === "lifecycle" ? <LifecycleView rows={rows} onSelect={setSelected} /> : (
             <div className="cor-tablewrap">
               <table className="cor-table">
                 <thead><tr>
