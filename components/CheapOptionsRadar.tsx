@@ -17,16 +17,23 @@ import { nyTradingDate, reportToCsv, type DailyReport } from "@/lib/options/dail
 import { underlyingHeat } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
+import { useTopBoardStore } from "@/lib/store/topBoardStore";
+import { SESSION_LABEL } from "@/lib/options/session";
 
 type Tab = "top10" | "premarket" | "perf" | "hot" | "early" | "whale" | "accel" | "awakening" | "strikes" | "traps" | "lifecycle" | "alerts" | "memory" | "report";
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "top10", label: "🏆 أقوى الفرص" },
-  { id: "premarket", label: "🌅 ما قبل الافتتاح" },
-  { id: "perf", label: "📊 الأداء والتعلّم" },
-  { id: "hot", label: "🔥 الأسهم الساخنة" }, { id: "early", label: "Top Early" }, { id: "whale", label: "Whale Radar" }, { id: "accel", label: "Acceleration" },
+/** Primary destinations (always visible) and analyst tools (hidden in Focus mode). */
+const PRIMARY: Array<{ id: Tab; label: string; icon: string }> = [
+  { id: "top10", label: "غرفة القيادة", icon: "◆" },
+  { id: "premarket", label: "ما قبل الافتتاح", icon: "◐" },
+  { id: "perf", label: "الأداء والتعلّم", icon: "▲" },
+];
+const TOOLS: Array<{ id: Tab; label: string }> = [
+  { id: "hot", label: "الأسهم الساخنة" }, { id: "early", label: "Top Early" }, { id: "whale", label: "Whale Radar" }, { id: "accel", label: "Acceleration" },
   { id: "awakening", label: "Awakening" }, { id: "strikes", label: "Multi-Strike" }, { id: "traps", label: "Trap Detection" },
   { id: "lifecycle", label: "Lifecycle" }, { id: "alerts", label: "Alerts" }, { id: "memory", label: "Memory" }, { id: "report", label: "تقرير اليوم" },
 ];
+type ViewMode = "focus" | "analyst";
+const VIEW_KEY = "oft-view-mode";
 const SORTS: Array<{ id: HunterSortKey; label: string }> = [
   { id: "early", label: "Early Score" }, { id: "whale", label: "Whale Score" }, { id: "acceleration", label: "Acceleration" },
   { id: "explosion", label: "Explosion" }, { id: "quality", label: "الجودة (Quality)" }, { id: "volume", label: "الحجم (Volume)" },
@@ -74,6 +81,15 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
   const full = overlay || fullState;
   React.useEffect(() => { void useOptionsHunterStore.persist.rehydrate(); void useRiskStore.persist.rehydrate(); void useOptionsHunterStore.getState().checkTelegram(); }, []);
   const [tgMsg, setTgMsg] = React.useState<string | null>(null);
+  const [view, setViewState] = React.useState<ViewMode>("focus");
+  React.useEffect(() => { try { const v = window.localStorage.getItem(VIEW_KEY); if (v === "focus" || v === "analyst") setViewState(v); } catch { /* storage unavailable */ } }, []);
+  const setView = (v: ViewMode) => {
+    setViewState(v);
+    try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* storage unavailable */ }
+    if (v === "focus" && TOOLS.some((t) => t.id === tab)) setTab("top10");
+  };
+  const goCount = useTopBoardStore((s) => s.board.entries.filter((e) => e.signal?.state === "GO").length);
+  const focus = view === "focus";
 
   const snap = st.snapshot;
   const fl = st.filters;
@@ -104,41 +120,52 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
     <section className={`cor${full ? " cor-full" : ""}`} dir="rtl">
       <header className="cor-head">
         <div className="cor-title">
-          <strong>Cheap Options Whale Hunter</strong>
+          <span className="cor-mark" aria-hidden>◆</span>
+          <div className="cor-brand">
+            <strong>رادار الحيتان</strong>
+            <small>Cheap Options Whale Hunter</small>
+          </div>
+          <span className={`cor-session cor-session-${st.session.toLowerCase()}`}><i />{SESSION_LABEL[st.session]}</span>
           <span className={`cor-badge cor-badge-${feedBadge.toLowerCase().replace(/\s+/g, "-")}`}>{feedBadge}</span>
           {st.testMode && <span className="cor-badge cor-badge-test">TEST · INDICATIVE FEED</span>}
           {st.provider && <span className="cor-badge">{st.provider}</span>}
-          {st.tradeLevelAvailable === false && <span className="cor-badge cor-badge-warn">Snapshot-only (no trade prints)</span>}
-          {st.market && <span className="cor-badge">Market: {st.market.regime}{st.market.delayed ? " · delayed" : ""}</span>}
-          {snap && <span className="cor-muted">{snap.tracked} عقد مُتتبَّع · آخر تحديث {st.lastCycleAt ? new Date(st.lastCycleAt).toLocaleTimeString("en-GB") : "—"}</span>}
+          {st.tradeLevelAvailable === false && <span className="cor-badge cor-badge-warn" title="لا توجد صفقات فردية — اتجاه الشراء/البيع تقديري">Snapshot-only</span>}
+          {snap && <span className="cor-muted num">{snap.tracked} عقد · {st.lastCycleAt ? new Date(st.lastCycleAt).toLocaleTimeString("en-GB") : "—"}</span>}
         </div>
         <div className="cor-actions">
-          <button type="button" className={st.running ? "cor-btn cor-btn-stop" : "cor-btn cor-btn-go"} onClick={() => (st.running ? st.stop() : st.start())}>{st.running ? "إيقاف" : "تشغيل الماسح"}</button>
+          <div className="cor-seg" role="group" aria-label="طريقة العرض">
+            <button type="button" className={focus ? "is-on" : ""} onClick={() => setView("focus")} title="ما تحتاجه وقت التداول فقط">تركيز</button>
+            <button type="button" className={!focus ? "is-on" : ""} onClick={() => setView("analyst")} title="كل الأدوات والجداول والفلاتر">محلل</button>
+          </div>
+          <button type="button" className={st.running ? "cor-btn cor-btn-stop" : "cor-btn cor-btn-go"} onClick={() => (st.running ? st.stop() : st.start())}>{st.running ? "■ إيقاف" : "▶ تشغيل الماسح"}</button>
           {st.telegram.configured
-            ? <button type="button" className="cor-btn" title={`Telegram · ${st.telegram.sent} sent${st.telegram.lastError ? ` · ${st.telegram.lastError}` : ""}`} onClick={async () => setTgMsg(await st.testTelegram())}>✈️ اختبار تيليجرام</button>
+            ? <button type="button" className="cor-btn cor-btn-icon" title={`اختبار تيليجرام · ${st.telegram.sent} sent${st.telegram.lastError ? ` · ${st.telegram.lastError}` : ""}`} onClick={async () => setTgMsg(await st.testTelegram())}>✈</button>
             : <span className="cor-badge" title="TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID">Telegram غير مهيأ</span>}
-          <button type="button" className="cor-btn" onClick={() => { unlockAudio(); st.toggleSound(); }}>{st.soundOn ? "🔔" : "🔕"}</button>
+          <button type="button" className="cor-btn cor-btn-icon" title={st.soundOn ? "الصوت يعمل" : "الصوت متوقف"} onClick={() => { unlockAudio(); st.toggleSound(); }}>{st.soundOn ? "🔔" : "🔕"}</button>
           {overlay
-            ? <button type="button" className="cor-btn" onClick={onClose}>✕ إغلاق</button>
-            : <button type="button" className="cor-btn" onClick={() => setFull((v: boolean) => !v)}>{full ? "تصغير" : "شاشة كاملة"}</button>}
+            ? <button type="button" className="cor-btn cor-btn-icon" title="إغلاق" onClick={onClose}>✕</button>
+            : <button type="button" className="cor-btn cor-btn-icon" title={full ? "تصغير" : "شاشة كاملة"} onClick={() => setFull((v: boolean) => !v)}>{full ? "⤡" : "⤢"}</button>}
         </div>
       </header>
 
       <RegimeBanner />
-      <HunterWatchlistEditor />
-      <div className="cor-config">
-        <label>الوضع<select value={st.mode} onChange={(e) => st.setMode(e.target.value as SensitivityMode)}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
-        <label>نطاق السعر<select value={st.premiumMin === 0.1 && st.premiumMax === 0.3 ? "default" : PRICE_BUCKETS.find((b) => b.min === st.premiumMin)?.id ?? "default"} onChange={(e) => { const b = PRICE_BUCKETS.find((x) => x.id === e.target.value); st.setRange(b ? { premiumMin: b.min, premiumMax: Number.isFinite(b.max) ? b.max : 50 } : { premiumMin: 0.1, premiumMax: 0.3 }); }}>
-          <option value="default">$0.10–$0.30 (افتراضي)</option>
-          {PRICE_BUCKETS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-        </select></label>
-        <label>DTE من<input type="number" min={0} max={365} value={st.dteMin} onChange={(e) => st.setRange({ dteMin: Number(e.target.value) })} /></label>
-        <label>إلى<input type="number" min={1} max={730} value={st.dteMax} onChange={(e) => st.setRange({ dteMax: Number(e.target.value) })} /></label>
-        <label>ترتيب<select value={st.sortKey} onChange={(e) => st.setSort(e.target.value as HunterSortKey)}>{SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-      </div>
+      <details className="cor-settings" open={!focus || undefined} key={focus ? "f" : "a"}>
+        <summary>⚙ قائمة الأسهم وإعدادات الماسح <small className="num">{st.watchlist.length} سهم · ${st.premiumMin}–${st.premiumMax} · DTE {st.dteMin}–{st.dteMax}</small></summary>
+        <HunterWatchlistEditor />
+        <div className="cor-config">
+          <label>الوضع<select value={st.mode} onChange={(e) => st.setMode(e.target.value as SensitivityMode)}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+          <label>نطاق السعر<select value={st.premiumMin === 0.1 && st.premiumMax === 0.3 ? "default" : PRICE_BUCKETS.find((b) => b.min === st.premiumMin)?.id ?? "default"} onChange={(e) => { const b = PRICE_BUCKETS.find((x) => x.id === e.target.value); st.setRange(b ? { premiumMin: b.min, premiumMax: Number.isFinite(b.max) ? b.max : 50 } : { premiumMin: 0.1, premiumMax: 0.3 }); }}>
+            <option value="default">$0.10–$0.30 (افتراضي)</option>
+            {PRICE_BUCKETS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+          </select></label>
+          <label>DTE من<input type="number" min={0} max={365} value={st.dteMin} onChange={(e) => st.setRange({ dteMin: Number(e.target.value) })} /></label>
+          <label>إلى<input type="number" min={1} max={730} value={st.dteMax} onChange={(e) => st.setRange({ dteMax: Number(e.target.value) })} /></label>
+          {!focus && <label>ترتيب<select value={st.sortKey} onChange={(e) => st.setSort(e.target.value as HunterSortKey)}>{SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}
+        </div>
+      </details>
       {tgMsg && <p className="cor-warn" onClick={() => setTgMsg(null)}>{tgMsg}</p>}
-      <FlowStrip />
-      <div className="cor-filters">
+      {!focus && <FlowStrip />}
+      {!focus && TOOLS.some((t) => t.id === tab) && <div className="cor-filters">
         <input placeholder="Symbol" value={fl.symbol} onChange={(e) => st.setFilters({ symbol: e.target.value })} />
         <select value={fl.right} onChange={(e) => st.setFilters({ right: e.target.value as "all" | "call" | "put" })}><option value="all">CALL+PUT</option><option value="call">CALL</option><option value="put">PUT</option></select>
         <label>Whale ≥<input type="number" value={fl.minWhale} onChange={(e) => st.setFilters({ minWhale: Number(e.target.value) })} /></label>
@@ -148,7 +175,7 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
         <label><input type="checkbox" checked={fl.excludeTrap} onChange={(e) => st.setFilters({ excludeTrap: e.target.checked })} />استبعاد الفخاخ</label>
         <label><input type="checkbox" checked={fl.requireConfirmation} onChange={(e) => st.setFilters({ requireConfirmation: e.target.checked })} />تأكيد السهم</label>
         <label><input type="checkbox" checked={fl.onlyEligible} onChange={(e) => st.setFilters({ onlyEligible: e.target.checked })} />المؤهل فقط</label>
-      </div>
+      </div>}
 
       {st.feedState === "no-live-data" || (!st.running && !snap) ? (
         <div className="cor-empty">
@@ -159,7 +186,22 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
       ) : (
         <>
           {st.feedMessage && <p className="cor-warn">{st.feedMessage}</p>}
-          <nav className="cor-tabs">{TABS.map((t) => <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>{t.label}{t.id === "alerts" && st.alerts.length ? ` (${st.alerts.length})` : ""}</button>)}</nav>
+          <nav className="cor-nav">
+            <div className="cor-nav-main">
+              {PRIMARY.map((t) => (
+                <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>
+                  <span className="cor-nav-ic" aria-hidden>{t.icon}</span>{t.label}
+                  {t.id === "top10" && goCount > 0 ? <span className="cor-nav-go num">{goCount}</span> : null}
+                </button>
+              ))}
+            </div>
+            {!focus && (
+              <div className="cor-tabs">
+                <span className="cor-tabs-l">أدوات المحلل</span>
+                {TOOLS.map((t) => <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>{t.label}{t.id === "alerts" && st.alerts.length ? ` (${st.alerts.length})` : ""}</button>)}
+              </div>
+            )}
+          </nav>
           {tab === "top10" ? <Top10Board testMode={st.testMode} /> : tab === "premarket" ? <PremarketScanner /> : tab === "perf" ? <PaperPerformance /> : tab === "hot" ? <HotView onPick={(sym) => { st.setFilters({ symbol: sym }); setTab("early"); }} /> : tab === "strikes" ? <StrikesView /> : tab === "report" ? <ReportView /> : tab === "alerts" ? <AlertsView /> : tab === "memory" ? <MemoryView /> : tab === "lifecycle" ? <LifecycleView rows={rows} onSelect={setSelected} /> : (
             <div className="cor-tablewrap">
               <table className="cor-table">
