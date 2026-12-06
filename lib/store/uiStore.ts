@@ -120,7 +120,7 @@ export const useUIStore = create<UIStore>()(
     (set) => ({
       toolProfile: "order-flow",
       panels: PROFILE_PANELS["order-flow"],
-      theme: "dark",
+      theme: "obsidian",
       heatmap: { tradedVolume: false, restingLiquidity: false },
       footprintMode: "bidask",
       chartFullscreen: false,
@@ -160,7 +160,7 @@ export const useUIStore = create<UIStore>()(
     }),
     {
       name: "oft-ui-preferences",
-      version: 8,
+      version: 9,
       storage: createJSONStorage(() => safeLocalStorage),
       // Hydrated manually after mount to keep SSR markup stable.
       skipHydration: true,
@@ -174,7 +174,12 @@ export const useUIStore = create<UIStore>()(
         waveFullscreen: state.waveFullscreen,
         indicators: state.indicators,
       }),
-      migrate: (persisted) => persisted as UIStore,
+      // v9: the old default "Midnight" moves to the unified Obsidian Gold look (can be switched back).
+      migrate: (persisted, version) => {
+        const p = (persisted ?? {}) as Partial<UIStore>;
+        if (version < 9 && (p.theme === "dark" || p.theme === undefined)) p.theme = "obsidian";
+        return p as UIStore;
+      },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<UIStore>;
         return {

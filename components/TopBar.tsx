@@ -18,9 +18,9 @@ import { CRYPTO_ASSETS, CRYPTO_SYMBOLS } from "@/lib/config/instruments";
 import { AssetLogo, VenueLogo } from "@/components/AssetLogo";
 import { Picker, type PickerOption } from "@/components/ui/Picker";
 import { useUIStore } from "@/lib/store/uiStore";
-import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
+import { Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented, Select } from "@/components/ui/Primitives";
+import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 import AlertsMenu from "@/components/AlertsMenu";
 import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
@@ -309,24 +309,13 @@ export default function TopBar() {
               ))}
             </MenuSection>
           ))}
+          <MenuSection title="Theme · الثيم">
+            {THEME_OPTIONS.map((option) => (
+              <MenuCheckbox key={option.value} checked={theme === option.value} onChange={() => setTheme(option.value as Theme)} label={option.label} />
+            ))}
+          </MenuSection>
         </Menu>
-        <Select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} aria-label="Theme">
-          {THEME_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </Select>
       </div>
-
-      <a
-        className="ui-button contribute-button is-primary"
-        href={REPO_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Contribute on GitHub"
-        data-hint="Contribute on GitHub"
-      >
-        <GitHubIcon size={15} />
-        <span className="contribute-label">Contribute</span>
-      </a>
-      <span className="topbar-break" aria-hidden />
     </header>
   );
 }

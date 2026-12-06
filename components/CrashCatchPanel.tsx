@@ -35,8 +35,8 @@ export default function CrashCatchPanel({ large = false }: { large?: boolean }) 
           )}
         </div>
         <div className="we-dual">
-          <span className={crash.side === "sell" ? "on" : ""}>سقوط {crash.dumpRisk}%</span>
-          <span className={crash.side === "buy" ? "on" : ""}>صعود {crash.rocketRisk}%</span>
+          <span className={crash.side === "sell" ? "on" : ""}>سقوط <bdi>{crash.dumpRisk}%</bdi></span>
+          <span className={crash.side === "buy" ? "on" : ""}>صعود <bdi>{crash.rocketRisk}%</bdi></span>
         </div>
         <p className="we-summary">{crash.summary}</p>
         <div className="we-meter">

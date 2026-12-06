@@ -8,7 +8,7 @@ import { Icon } from "@/components/ui/Icons";
 import { Panel } from "@/components/ui/Primitives";
 
 /** 5-phase smart-money liquidity playbook panel. */
-export default function SmartMoneyPanel({ large = false }: { large?: boolean }) {
+export default function SmartMoneyPanel({ large = false, hideStages = false }: { large?: boolean; hideStages?: boolean }) {
   const sm = useAlertStore((s) => s.liveSmartMoney);
   const tickSize = useSessionStore((s) => s.tickSize);
   const symbol = useSessionStore((s) => s.symbol);
@@ -34,7 +34,7 @@ export default function SmartMoneyPanel({ large = false }: { large?: boolean }) 
           {sm.armed && <span className="we-armed">مسلّح</span>}
         </div>
 
-        <ol className="sm-stages">
+        {!hideStages && <ol className="sm-stages">
           {sm.stages.map((st) => (
             <li
               key={st.id}
@@ -44,7 +44,7 @@ export default function SmartMoneyPanel({ large = false }: { large?: boolean }) 
               <small>{st.detail}</small>
             </li>
           ))}
-        </ol>
+        </ol>}
 
         <p className="we-summary">{sm.summary}</p>
         <div className="we-meter">
@@ -77,7 +77,7 @@ export default function SmartMoneyPanel({ large = false }: { large?: boolean }) 
             <b>{fmt(sm.invalidation)}</b>
           </li>
           <li>
-            <span>هدف 1:2+</span>
+            <span>هدف <bdi dir="ltr">1:2+</bdi></span>
             <b>{fmt(sm.takeProfit)}</b>
           </li>
         </ul>

@@ -20,6 +20,7 @@ export default function TrendOddsPanel({ large = false }: { large?: boolean }) {
     const id = window.setInterval(refresh, 10_000);
     return () => window.clearInterval(id);
   }, []);
+  const decided = Math.max(odds.upProb, odds.downProb) >= 50;
   const sideClass =
     odds.lean === "up" ? "side-buy" : odds.lean === "down" ? "side-sell" : "side-none";
 
@@ -56,50 +57,50 @@ export default function TrendOddsPanel({ large = false }: { large?: boolean }) {
           </p>
         )}
 
-        <div className="trend-odds-bars" dir="rtl">
-          <div className="trend-odds-row">
-            <span>صعود</span>
-            <strong className="up">{odds.upProb}%</strong>
-            <div className="trend-odds-track">
+        {decided ? (
+          <div className="trend-odds-bars" dir="rtl">
+            {([["صعود", "up", odds.upProb], ["هبوط", "down", odds.downProb], ["تذبذب", "chop", odds.chopProb]] as const).map(([l, c, v]) => (
+              <div key={c} className="trend-odds-row">
+                <span>{l}</span>
+                <strong className={c}><bdi>{v}%</bdi></strong>
+                <div className="trend-odds-track">
+                  <i className={c} style={{ width: `${v}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="trend-odds-compact" title="لا يوجد ميل واضح — تظهر الأشرطة الكاملة عندما يتجاوز أحد الاتجاهين 50%">
+            <div className="trend-odds-stack" dir="ltr">
+              <i className="down" style={{ width: `${odds.downProb}%` }} />
+              <i className="chop" style={{ width: `${odds.chopProb}%` }} />
               <i className="up" style={{ width: `${odds.upProb}%` }} />
             </div>
+            <small>
+              <span className="up">صعود <bdi>{odds.upProb}%</bdi></span> · <span className="down">هبوط <bdi>{odds.downProb}%</bdi></span> · تذبذب <bdi>{odds.chopProb}%</bdi>
+            </small>
           </div>
-          <div className="trend-odds-row">
-            <span>هبوط</span>
-            <strong className="down">{odds.downProb}%</strong>
-            <div className="trend-odds-track">
-              <i className="down" style={{ width: `${odds.downProb}%` }} />
-            </div>
-          </div>
-          <div className="trend-odds-row">
-            <span>تذبذب</span>
-            <strong className="chop">{odds.chopProb}%</strong>
-            <div className="trend-odds-track">
-              <i className="chop" style={{ width: `${odds.chopProb}%` }} />
-            </div>
-          </div>
-        </div>
+        )}
 
         <div className="we-meter" title="ثقة الميل">
           <div style={{ width: `${odds.confidence}%` }} />
         </div>
         <p className="we-summary" style={{ opacity: 0.75, fontSize: 12 }} dir="rtl">
-          ثقة {odds.confidence}% · فرق {odds.edge > 0 ? "+" : ""}
-          {odds.edge} · أصوات صعود {odds.votesUp} / هبوط {odds.votesDown}
+          ثقة <bdi>{odds.confidence}%</bdi> · فرق <bdi>{`${odds.edge > 0 ? "+" : ""}${odds.edge}`}</bdi> · أصوات صعود <bdi>{odds.votesUp}</bdi> / هبوط <bdi>{odds.votesDown}</bdi>
         </p>
         {localStats.length > 0 && (
-          <div className="we-summary" dir="rtl" title="معدلات من سجل الإشارات المحلي؛ ليست احتمالات مضمونة. الحد الأدنى يستخدم نطاق Wilson 95%">
-            <strong>أداء المحركات من سجل الإشارات</strong>
+          <details className="we-summary we-history" dir="rtl" title="معدلات من سجل الإشارات المحلي؛ ليست احتمالات مضمونة. الحد الأدنى يستخدم نطاق Wilson 95%">
+            <summary>أداء المحركات من سجل الإشارات</summary>
             <div className="engine-history-rows">
               {localStats.filter((row) => row.hitRate != null).sort((a, b) => b.tries - a.tries).slice(0, 3).map((row) => (
                 <div key={row.source} className="engine-history-row">
                   <span>{row.source}</span>
-                  <b>{Math.round((row.hitRate ?? 0) * 100)}%</b>
-                  <small>{row.wins}/{row.wins + row.losses} · حد Wilson {row.confidenceLower == null ? "—" : `${Math.round(row.confidenceLower * 100)}%`}</small>
+                  <b><bdi>{Math.round((row.hitRate ?? 0) * 100)}%</bdi></b>
+                  <small><bdi>{row.wins}/{row.wins + row.losses}</bdi> · حد Wilson <bdi>{row.confidenceLower == null ? "—" : `${Math.round(row.confidenceLower * 100)}%`}</bdi></small>
                 </div>
               ))}
             </div>
-          </div>
+          </details>
         )}
         {odds.factors.length > 0 && (
           <ul className="we-factors">

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useSessionStore, useSessionStoreApi } from "@/lib/session/SessionContext";
 import type { TerminalStore } from "@/lib/store/terminalStore";
+import { mismatched } from "@/lib/engine/candleSanity";
 import {
   broadcastSnapshot,
   deserializeCandle,
@@ -35,8 +36,14 @@ function buildSnapshot(s: TerminalStore): MarketSnapshot {
 
 function applySnap(store: { getState: () => TerminalStore }, snap: MarketSnapshot, expectedKey: string) {
   if (snap.key !== expectedKey) return;
+  const cur = store.getState();
+  if (snap.symbol && snap.symbol.toUpperCase() !== cur.symbol.toUpperCase()) return;
+  const candles = snap.candles.map(deserializeCandle);
+  // Reject snapshots whose candles disagree with their own price or with the live price.
+  const ref = cur.ticker?.price ?? snap.ticker?.price ?? null;
+  if (mismatched(candles, ref)) return;
   store.getState().hydrateMarketSnapshot({
-    candles: snap.candles.map(deserializeCandle),
+    candles,
     currentCandle: snap.currentCandle ? deserializeCandle(snap.currentCandle) : null,
     flowBars: snap.flowBars,
     session: snap.session,
@@ -96,6 +103,7 @@ export function useTabMarketSync() {
         if (reqKey !== key) return;
         const s = store.getState();
         if (!s.candles.length && !s.flowBars.length) return;
+        if (mismatched(s.candles, s.ticker?.price)) return;
         const snap = buildSnapshot(s);
         broadcastSnapshot(snap);
         void saveMarketSnapshot(snap);
@@ -109,6 +117,7 @@ export function useTabMarketSync() {
       const s = store.getState();
       if (marketCacheKey(s.symbol, s.marketType, s.timeframe) !== key) return;
       if (!s.candles.length && !s.flowBars.length) return;
+      if (mismatched(s.candles, s.ticker?.price)) return;
       const snap = buildSnapshot(s);
       broadcastSnapshot(snap);
       void saveMarketSnapshot(snap);

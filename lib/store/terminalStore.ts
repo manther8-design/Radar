@@ -29,6 +29,7 @@ import type { MicroEvent } from "@/lib/engine/microstructure";
 import type { VenueBucket } from "@/lib/engine/venues";
 import type { RecordingStatus, ReplayStatus } from "@/lib/recording/types";
 import { mergeSeedAndLive } from "@/lib/engine/historySeed";
+import { candlesNearPrice, withinTolerance } from "@/lib/engine/candleSanity";
 import { RingBuffer } from "@/lib/session/RingBuffer";
 import { isForexVenue, isStocksVenue, preferredStocksVenue } from "@/lib/config/venues";
 
@@ -263,8 +264,16 @@ export const createTerminalStore = () => {
       seedHistoryCandles: (seed) =>
         set((s) => {
           if (!seed.length) return s;
+          // The seed comes straight from the symbol's own history: drop any live/cached
+          // candles (and a stale price) that clearly belong to another instrument.
+          const ref = seed[seed.length - 1].close;
+          const live = candlesNearPrice<FootprintCandle>(s.candles, ref);
+          const tickerBad = s.ticker?.price ? !withinTolerance(s.ticker.price, ref) : false;
+          const sessionBad = s.session?.last ? !withinTolerance(s.session.last, ref) : false;
           return {
-            candles: mergeSeedAndLive(seed, s.candles, MAX_CANDLES),
+            candles: mergeSeedAndLive(seed, live, MAX_CANDLES),
+            ...(tickerBad ? { ticker: null } : {}),
+            ...(sessionBad ? { session: null, flowBars: [] } : {}),
           };
         }),
 

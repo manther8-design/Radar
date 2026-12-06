@@ -414,8 +414,16 @@ export class MarketDataManager {
     return this.currentSelectedVenues[0];
   }
 
+  /** The UI moved to another symbol/market but this feed has not been torn down yet. */
+  private staleFeed(): boolean {
+    if (this.replaying) return false;
+    const s = this.store.getState();
+    return s.symbol !== this.currentSymbol || s.marketType !== this.currentMarketType;
+  }
+
   private onTrade(trade: NormalizedTrade): void {
     if (this.paused && !this.replaying) return;
+    if (this.staleFeed()) return;
     if (!Number.isFinite(trade.price) || trade.price <= 0) return;
     this.recorder?.trade(trade, this.clock());
     if (trade.marketType === "stocks") {
@@ -641,6 +649,7 @@ export class MarketDataManager {
   }
 
   private flush(): void {
+    if (this.staleFeed()) return;
     const store = this.store.getState();
     const volumeProfile =
       this.profileDirty && this.currentCandleRef

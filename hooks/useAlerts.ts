@@ -32,6 +32,7 @@ import {
   resolveOpenSignals,
 } from "@/lib/engine/signalOutcomes";
 import { formatPriceValue, priceDecimals } from "@/lib/format";
+import { candlesNearPrice } from "@/lib/engine/candleSanity";
 import { notify, playChime, playStrongChime, unlockAudio } from "@/lib/alerts/delivery";
 import type { NormalizedLiquidation, NormalizedTrade } from "@/lib/types/market";
 import type { MicroEvent } from "@/lib/engine/microstructure";
@@ -210,7 +211,8 @@ export function useAlerts() {
       useAlertStore.getState().setLiveSwingSignal(monitor.liveSwingSignal);
 
       // Wave engines on footprint candles (+ live candle)
-      const analysisCandles = candle ? [...s.candles, candle] : s.candles;
+      // Only candles consistent with the live price (protects against another symbol's history).
+      const analysisCandles = candlesNearPrice(candle ? [...s.candles, candle] : s.candles, price);
       const livePreWave = detectPreWave({
         candles: analysisCandles,
         flowBars: bars,

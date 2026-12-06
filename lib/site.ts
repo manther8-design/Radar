@@ -18,7 +18,7 @@ export const SITE = {
   url: resolveSiteUrl(),
   repo: "https://github.com/zadescoxp/order-flow-screener",
   themeColor: "#08090b",
-  accent: "#d7f75b",
+  accent: "#e8b54a",
   keywords: [
     "stock order flow",
     "US equities",

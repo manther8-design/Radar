@@ -2,7 +2,7 @@
 // Applied directly via style.setProperty on document.documentElement so canvas
 // renderers and CSS read the same values without cascade surprises.
 
-export type Theme = "dark" | "light" | "forest" | "futuristic" | "dark-dull" | "light-dull";
+export type Theme = "obsidian" | "dark" | "light" | "forest" | "futuristic" | "dark-dull" | "light-dull";
 
 export interface ThemeTokens {
   "--bg-base": string;
@@ -38,6 +38,39 @@ export interface ThemeTokens {
 }
 
 const THEMES: Record<Theme, ThemeTokens> = {
+  // v4.7 default: one identity across every screen — deep black, gold for signals only.
+  obsidian: {
+    "--bg-base": "#07090d",
+    "--bg-surface": "#0a0d12",
+    "--bg-panel": "#0d1016",
+    "--bg-panel-alt": "#121620",
+    "--bg-hover": "#171c28",
+    "--bg-active": "#1e2433",
+    "--border": "rgba(255,255,255,0.075)",
+    "--border-muted": "rgba(255,255,255,0.045)",
+    "--text-primary": "#e9ecf2",
+    "--text-secondary": "#b9c0ce",
+    "--text-muted": "#7c8598",
+    "--text-accent": "#f5cd72",
+    "--buy": "#3ddc97",
+    "--buy-dim": "#22865c",
+    "--buy-bg": "rgba(61,220,151,0.10)",
+    "--buy-border": "rgba(61,220,151,0.35)",
+    "--sell": "#ff5c70",
+    "--sell-dim": "#a33a4b",
+    "--sell-bg": "rgba(255,92,112,0.10)",
+    "--sell-border": "rgba(255,92,112,0.35)",
+    "--neutral": "#6b7385",
+    "--highlight": "#e8b54a",
+    "--highlight-dim": "rgba(232,181,74,0.13)",
+    "--poc": "#f5cd72",
+    "--vwap": "#a68bff",
+    "--warn": "#ff9f43",
+    "--grid": "rgba(255,255,255,0.045)",
+    "--shadow": "rgba(0,0,0,0.6)",
+    "--accent": "#e8b54a",
+    "--on-accent": "#1a1306",
+  },
   dark: {
     "--bg-base": "#08090b",
     "--bg-surface": "#0c0d10",
@@ -233,6 +266,7 @@ const THEMES: Record<Theme, ThemeTokens> = {
 };
 
 export const THEME_OPTIONS: { value: Theme; label: string }[] = [
+  { value: "obsidian", label: "Obsidian Gold" },
   { value: "dark", label: "Midnight" },
   { value: "light", label: "Daylight" },
   { value: "forest", label: "Forest" },
@@ -246,7 +280,7 @@ export function isLightTheme(theme: Theme): boolean {
 }
 
 export function applyTheme(theme: Theme): void {
-  const tokens = THEMES[theme] ?? THEMES.dark;
+  const tokens = THEMES[theme] ?? THEMES.obsidian;
   const root = document.documentElement;
   for (const [prop, value] of Object.entries(tokens)) {
     root.style.setProperty(prop, value);

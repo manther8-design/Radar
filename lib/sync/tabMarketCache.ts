@@ -37,7 +37,8 @@ export type SerializedCandle = Omit<FootprintCandle, "levels"> & {
 };
 
 export function marketCacheKey(symbol: string, marketType: string, timeframe: string): string {
-  return `${marketType}:${symbol}:${timeframe}`.toUpperCase();
+  // v2: older snapshots could hold another symbol's candles (switch race) — discard them.
+  return `V2:${marketType}:${symbol}:${timeframe}`.toUpperCase();
 }
 
 export function serializeCandle(c: FootprintCandle): SerializedCandle {
