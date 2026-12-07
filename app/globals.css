@@ -2460,3 +2460,20 @@ body{font-family:var(--font-ui)}
 .ws-detail td{background:var(--highlight-dim)}
 /* the wave screen also leaves room for the dock */
 .wave-monitor-screen{padding-bottom:62px}
+
+/* ─── v4.9 backtest readability ─── */
+.r40-field{display:inline-flex;flex-direction:column;gap:2px}
+.r40-field small{font-size:10.5px;color:var(--text-muted)}
+.r40-btbox .r40-kv{font-size:11.5px;align-items:center}
+.r40-btbox .r40-kv>span:first-child{color:var(--text-secondary)}
+.r40-btbox bdi{unicode-bidi:isolate}
+.r40-btbox.is-empty{opacity:.6}
+.r40-box h4{display:flex;align-items:center;gap:8px}
+.r40-small{font-size:10px;font-weight:500;padding:1px 7px;border-radius:999px;background:var(--highlight-dim);color:var(--accent)}
+.r40-score{font-size:13px;padding:1px 8px;border-radius:6px;background:var(--highlight-dim);color:var(--accent)}
+.r40-score.is-dim{background:var(--bg-active);color:var(--text-secondary)}
+.r40-verdict{margin:0 0 12px;padding:12px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border));background:var(--bg-panel)}
+.r40-verdict strong{font-size:13px;color:var(--accent)}
+.r40-verdict ul{margin:6px 0;padding-inline-start:18px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.6}
+.r40-verdict li.is-good::marker{color:var(--buy)}.r40-verdict li.is-bad::marker{color:var(--sell)}.r40-verdict li.is-warn::marker{color:var(--accent)}
+.r40-verdict small{color:var(--text-muted);font-size:11px}

@@ -52,7 +52,9 @@ export interface BacktestMetrics40 {
   avgMaePct: number;
   avgTimeToMoveBars: number | null;
   falseSignalRatePct: number;
-  earlyDetectionScore: number; // 0..100 benchmark score
+  earlyDetectionScore: number; // 0..100 benchmark score, shrunk toward 50 for small samples
+  /** Unshrunk score (before the sample-size adjustment). */
+  earlyDetectionRaw?: number;
 }
 
 export interface BacktestReport40 {
@@ -164,6 +166,10 @@ function summarize(recs: SimRec[]): BacktestMetrics40 {
     ),
   );
 
+  // Small samples can't earn an extreme score: shrink toward neutral 50 until ~15+ trades.
+  const n = recs.length;
+  const shrunk = Math.round(50 + (earlyScore - 50) * (n / (n + 15)));
+
   return {
     trades: recs.length,
     winRatePct: Number(((wins.length / recs.length) * 100).toFixed(1)),
@@ -179,7 +185,8 @@ function summarize(recs: SimRec[]): BacktestMetrics40 {
     avgMaePct: avgMae,
     avgTimeToMoveBars: avgTtm,
     falseSignalRatePct,
-    earlyDetectionScore: earlyScore,
+    earlyDetectionScore: shrunk,
+    earlyDetectionRaw: earlyScore,
   };
 }
 
@@ -206,30 +213,42 @@ export function runWalkForwardBacktest40(
   const absorbRecs: SimRec[] = [];
   const sweepRecs: SimRec[] = [];
 
-  // Track missed opportunities: big >=5% 5-bar moves where combined engine stayed silent
+  // Missed opportunities: bars that start a >=5% move (either direction) within holdBars,
+  // counted as caught when the combined engine gave a same-direction signal on that bar
+  // or up to CATCH_WINDOW evaluated bars earlier (an early entry still catches the move).
   let bigMovesTotal = 0;
   let bigMovesCaught = 0;
+  const CATCH_WINDOW = 2;
+  let lastCallSignal = -Infinity;
+  let lastPutSignal = -Infinity;
 
   let i = 30;
   while (i < bars.length - 2) {
     const hist = bars.slice(0, i + 1); // ZERO LOOK-AHEAD
     const rep = evaluateOpportunity40(hist, { weights });
+    const nxt = bars[i + 1]!;
+    const entryPrice = nxt.open;
+    const lookEnd = Math.min(i + holdBars, bars.length - 1);
+    // Outcome measurement only (never fed to the engine).
+    const fwd = bars.slice(i + 1, lookEnd + 1);
+    const fwdMaxUp = (Math.max(...fwd.map((b) => b.high)) / entryPrice - 1) * 100;
+    const fwdMaxDown = (1 - Math.min(...fwd.map((b) => b.low)) / entryPrice) * 100;
+    const bigUp = fwdMaxUp >= 5.0;
+    const bigDown = fwdMaxDown >= 5.0;
+    const fired = !!rep && rep.score >= minScore && (rep.direction === "CALL" || rep.direction === "PUT");
+    if (fired && rep!.direction === "CALL") lastCallSignal = i;
+    if (fired && rep!.direction === "PUT") lastPutSignal = i;
+    if (bigUp) { bigMovesTotal++; if (i - lastCallSignal <= CATCH_WINDOW) bigMovesCaught++; }
+    if (bigDown) { bigMovesTotal++; if (i - lastPutSignal <= CATCH_WINDOW) bigMovesCaught++; }
     if (!rep) {
       i++;
       continue;
     }
 
-    const nxt = bars[i + 1]!;
-    const entryPrice = nxt.open;
     const stopLoss = rep.plan.stopLoss;
     const tp2 = rep.plan.targets[1] ?? null;
     const riskDist = stopLoss ? Math.max(Math.abs(entryPrice - stopLoss), entryPrice * 0.01) : entryPrice * 0.03;
 
-    // Check if an actual big >=5% move occurred over next holdBars (for Missed Opportunity Rate)
-    const lookEnd = Math.min(i + holdBars, bars.length - 1);
-    const fwdMaxUp = (Math.max(...bars.slice(i + 1, lookEnd + 1).map((b) => b.high)) / entryPrice - 1) * 100;
-    const isBigMove = fwdMaxUp >= 5.0;
-    if (isBigMove) bigMovesTotal++;
 
     const sim = (side: "CALL" | "PUT", earlyFlag: boolean) => {
       let exitIdx = lookEnd;
@@ -303,7 +322,6 @@ export function runWalkForwardBacktest40(
     }
 
     if ((rep.direction === "CALL" || rep.direction === "PUT") && rep.score >= minScore) {
-      if (isBigMove && rep.direction === "CALL") bigMovesCaught++;
       const res = sim(rep.direction, isEarly);
       const wd = WEEKDAYS[new Date(nxt.time).getUTCDay()] ?? "Mon";
       trades.push({

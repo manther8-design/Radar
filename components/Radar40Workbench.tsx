@@ -94,7 +94,7 @@ export default function Radar40Workbench({
 
   // Backtester state
   const [btSymbol, setBtSymbol] = useState("NVDA");
-  const [btRange, setBtRange] = useState<"6mo" | "1y" | "2y">("1y");
+  const [btRange, setBtRange] = useState<"6mo" | "1y" | "2y" | "5y">("1y");
   const [btMinScore, setBtMinScore] = useState(65);
   const [btHoldBars, setBtHoldBars] = useState(5);
   const [btSlippageBps, setBtSlippageBps] = useState(10);
@@ -984,17 +984,37 @@ export default function Radar40Workbench({
   }
 
   if (tab === "backtest") {
-    const metricBox = (title: string, m: BacktestReport40["overall"]) => (
-      <div className="r40-box">
-        <h4>{title}</h4>
-        <div className="r40-kv"><span>الصفقات / النجاح</span><span className="r40-mono">{m.trades} · {m.winRatePct}%</span></div>
-        <div className="r40-kv"><span>Expectancy / Avg R</span><span className="r40-mono">{m.expectancyPct}% · {m.avgR}R</span></div>
-        <div className="r40-kv"><span>Sharpe / PF / Max DD</span><span className="r40-mono">{m.sharpeRatio} · {m.profitFactor} · {m.maxDrawdownPct}%</span></div>
-        <div className="r40-kv"><span>Avg MFE / MAE</span><span className="r40-mono"><b className="r40-up">+{m.avgMfePct}%</b> / <b className="r40-dn">{m.avgMaePct}%</b></span></div>
-        <div className="r40-kv"><span>Time to Move / False%</span><span className="r40-mono">{m.avgTimeToMoveBars ?? "—"} bars · {m.falseSignalRatePct}%</span></div>
-        <div className="r40-kv"><span>Early Detection Score</span><strong className="r40-mono">{m.earlyDetectionScore}/100</strong></div>
-      </div>
-    );
+    const sgnPct = (x: number) => `${x > 0 ? "+" : ""}${x}%`;
+    const metricBox = (title: string, m: BacktestReport40["overall"]) => {
+      const small = m.trades > 0 && m.trades < 20;
+      const v = (x: React.ReactNode, cls = "") => <bdi dir="ltr" className={`r40-mono ${cls}`}>{x}</bdi>;
+      return (
+        <div className={`r40-box r40-btbox${m.trades === 0 ? " is-empty" : ""}`}>
+          <h4>
+            {title}
+            {small ? <span className="r40-small" title="أقل من 20 صفقة — الأرقام غير موثوقة إحصائياً">عينة صغيرة</span> : null}
+          </h4>
+          {m.trades === 0 ? <p className="r40-sub">لا توجد صفقات في هذه الفترة.</p> : (
+            <>
+              <div className="r40-kv"><span>عدد الصفقات</span>{v(m.trades)}</div>
+              <div className="r40-kv"><span>نسبة النجاح</span>{v(`${m.winRatePct}%`, m.winRatePct >= 50 ? "r40-up" : "r40-dn")}</div>
+              <div className="r40-kv" title="متوسط صافي العائد لكل صفقة بعد التكاليف"><span>متوسط العائد للصفقة</span>{v(sgnPct(m.expectancyPct), m.expectancyPct >= 0 ? "r40-up" : "r40-dn")}</div>
+              <div className="r40-kv" title="العائد مقاساً بمسافة الوقف (1R = مسافة الوقف)"><span>متوسط R</span>{v(`${m.avgR > 0 ? "+" : ""}${m.avgR}R`, m.avgR >= 0 ? "r40-up" : "r40-dn")}</div>
+              <div className="r40-kv" title="مجموع الأرباح ÷ مجموع الخسائر — فوق 1.5 جيد"><span>معامل الربح PF</span>{v(m.profitFactor >= 99 ? "∞" : m.profitFactor, m.profitFactor >= 1.5 ? "r40-up" : m.profitFactor < 1 ? "r40-dn" : "")}</div>
+              <div className="r40-kv" title="أكبر هبوط في رأس المال من قمته"><span>أقصى تراجع</span>{v(`-${m.maxDrawdownPct}%`, "r40-dn")}</div>
+              <div className="r40-kv" title="العائد ÷ التذبذب (مُعاير لـ 50 صفقة/سنة) — فوق 1 جيد"><span>شارب</span>{v(m.sharpeRatio)}</div>
+              <div className="r40-kv" title="أقصى ربح وصلت له الصفقات في المتوسط / أقصى خسارة مؤقتة"><span>أقصى ربح / أقصى خسارة مؤقتة</span><span>{v(`+${m.avgMfePct}%`, "r40-up")} / {v(`${m.avgMaePct}%`, "r40-dn")}</span></div>
+              <div className="r40-kv" title="عدد الشموع حتى تتحرك الصفقة 1R لصالحك"><span>وقت الانطلاق</span>{v(m.avgTimeToMoveBars === null ? "—" : `${m.avgTimeToMoveBars} شمعة`)}</div>
+              <div className="r40-kv" title="صفقات خاسرة لم تتحرك +1% لصالحك أبداً"><span>إشارات كاذبة</span>{v(`${m.falseSignalRatePct}%`, m.falseSignalRatePct > 40 ? "r40-dn" : "")}</div>
+              <div className="r40-kv" title={`درجة الاكتشاف المبكر. تُقرّب نحو 50 عندما تكون الصفقات قليلة${m.earlyDetectionRaw !== undefined ? ` (قبل التعديل: ${m.earlyDetectionRaw})` : ""}`}>
+                <span>درجة الاكتشاف المبكر</span>
+                <strong className={`r40-mono r40-score${small ? " is-dim" : ""}`}><bdi dir="ltr">{m.earlyDetectionScore}/100</bdi></strong>
+              </div>
+            </>
+          )}
+        </div>
+      );
+    };
 
     return (
       <div className="r40-wrap" dir="rtl">
@@ -1011,31 +1031,38 @@ export default function Radar40Workbench({
               <option value="6mo">6 أشهر</option>
               <option value="1y">سنة</option>
               <option value="2y">سنتان</option>
+              <option value="5y">5 سنوات (عينة أكبر)</option>
             </select>
+            <label className="r40-field"><small>حد الدرجة</small>
             <input
-              className="r40-input"
-              type="number"
-              style={{ width: 78 }}
-              value={btMinScore}
-              onChange={(e) => setBtMinScore(Number(e.target.value) || 60)}
-              title="حد الدرجة"
-            />
+                className="r40-input"
+                type="number"
+                style={{ width: 78 }}
+                value={btMinScore}
+                onChange={(e) => setBtMinScore(Number(e.target.value) || 60)}
+                title="حد الدرجة"
+              />
+            </label>
+            <label className="r40-field"><small>مدة الاحتفاظ (شموع)</small>
             <input
-              className="r40-input"
-              type="number"
-              style={{ width: 70 }}
-              value={btHoldBars}
-              onChange={(e) => setBtHoldBars(Number(e.target.value) || 5)}
-              title="مدة الاحتفاظ"
-            />
+                className="r40-input"
+                type="number"
+                style={{ width: 70 }}
+                value={btHoldBars}
+                onChange={(e) => setBtHoldBars(Number(e.target.value) || 5)}
+                title="مدة الاحتفاظ"
+              />
+            </label>
+            <label className="r40-field"><small>الانزلاق bps</small>
             <input
-              className="r40-input"
-              type="number"
-              style={{ width: 75 }}
-              value={btSlippageBps}
-              onChange={(e) => setBtSlippageBps(Number(e.target.value) || 10)}
-              title="الانزلاق bps"
-            />
+                className="r40-input"
+                type="number"
+                style={{ width: 75 }}
+                value={btSlippageBps}
+                onChange={(e) => setBtSlippageBps(Number(e.target.value) || 10)}
+                title="الانزلاق bps"
+              />
+            </label>
             <button type="button" className="ui-button is-primary" disabled={btLoading} onClick={() => void runBacktest()}>
               {btLoading ? "جاري الاختبار…" : "تشغيل الاختبار التاريخي"}
             </button>
@@ -1045,8 +1072,11 @@ export default function Radar40Workbench({
         {btReport ? (
           <>
             <p className="r40-sub" style={{ marginBottom: 10 }}>
-              {btReport.symbol} · {btReport.barsTested} شمعة · تكلفة ذهاب/إياب {btReport.roundTripCostPct}% · Missed Big Moves: {btReport.missedOpportunityRatePct}% · {btReport.lookAheadBias}
+              <bdi dir="ltr">{btReport.symbol}</bdi> · <bdi dir="ltr">{btReport.barsTested}</bdi> شمعة · تكلفة ذهاب/إياب <bdi dir="ltr">{btReport.roundTripCostPct}%</bdi> ·{" "}
+              <span title="حركات 5%+ (صعود أو هبوط) خلال مدة الاحتفاظ لم يسبقها إشارة بنفس الاتجاه في نفس الشمعة أو قبلها بشمعتين">حركات كبيرة فاتتها الإشارات: <bdi dir="ltr">{btReport.missedOpportunityRatePct}%</bdi></span>{" "}
+              · <span title={btReport.lookAheadBias}>بدون نظر للمستقبل ✓</span>
             </p>
+            <BacktestVerdict r={btReport} />
             <div className="r40-bt-grid">
               {metricBox("الإجمالي (Combined)", btReport.overall)}
               {metricBox("إشارات A+ / A", btReport.breakdown.aPlusAndA)}
@@ -1222,6 +1252,36 @@ export default function Radar40Workbench({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+/** Plain-language reading of a backtest: sample size, edge after costs, risk, and missed moves. */
+function BacktestVerdict({ r }: { r: BacktestReport40 }) {
+  const o = r.overall;
+  const notes: Array<{ tone: "good" | "bad" | "warn"; text: string }> = [];
+  if (o.trades < 20) notes.push({ tone: "warn", text: `${o.trades} صفقة فقط — عينة صغيرة لا يُبنى عليها قرار. جرّب «5 سنوات» أو خفّض حد الدرجة لترى صفقات أكثر.` });
+  if (o.trades > 0) {
+    if (o.expectancyPct > 0 && o.profitFactor >= 1.3) notes.push({ tone: "good", text: `متوسط الصفقة +${o.expectancyPct}% بعد التكاليف ومعامل ربح ${o.profitFactor >= 99 ? "∞" : o.profitFactor} — أفضلية إيجابية.` });
+    else if (o.expectancyPct > 0) notes.push({ tone: "warn", text: `متوسط الصفقة +${o.expectancyPct}% لكن معامل الربح ${o.profitFactor} — الأفضلية ضعيفة وقد تختفي مع تكاليف أعلى.` });
+    else notes.push({ tone: "bad", text: `متوسط الصفقة ${o.expectancyPct}% بعد التكاليف — خاسرة على هذه الفترة بهذه الإعدادات.` });
+    if (o.maxDrawdownPct >= 15) notes.push({ tone: "bad", text: `أقصى تراجع ${o.maxDrawdownPct}% — مرتفع مقارنة بعدد الصفقات.` });
+    if (o.falseSignalRatePct >= 40) notes.push({ tone: "bad", text: `${o.falseSignalRatePct}% من الصفقات إشارات كاذبة (خسرت ولم تتحرك +1% لصالحك).` });
+  }
+  const b = r.breakdown;
+  if (b.earlyAndBreakout.trades >= 3 && b.lateSignals.trades >= 2 && b.earlyAndBreakout.expectancyPct > b.lateSignals.expectancyPct)
+    notes.push({ tone: "good", text: "الإشارات المبكرة أفضل من المتأخرة — ادخل مبكراً ولا تطارد." });
+  if (r.missedOpportunityRatePct >= 80) notes.push({ tone: "warn", text: `فاتت ${r.missedOpportunityRatePct}% من الحركات الكبيرة (5%+) — الإعدادات صارمة؛ خفض حد الدرجة يلتقط أكثر لكن بإشارات كاذبة أكثر.` });
+  const ab = Object.entries({ "RVOL": r.ablation.rvolOnly, "التجميع": r.ablation.accumulationOnly, "الامتصاص": r.ablation.absorptionOnly, "Liquidity Sweep": r.ablation.sweepOnly })
+    .filter(([, m]) => m.trades >= 5)
+    .sort((x, y) => y[1].expectancyPct - x[1].expectancyPct)[0];
+  if (ab && ab[1].expectancyPct > 0) notes.push({ tone: "good", text: `أقوى محرك منفرد: ${ab[0]} (${ab[1].trades} صفقات، متوسط +${ab[1].expectancyPct}%).` });
+  return (
+    <div className="r40-verdict">
+      <strong>القراءة</strong>
+      <ul>{notes.map((n, i) => <li key={i} className={`is-${n.tone}`}>{n.text}</li>)}</ul>
+      <small>اختبار على شموع يومية مع دخول عند افتتاح الشمعة التالية وخصم التكاليف. النتائج السابقة لا تضمن المستقبل.</small>
     </div>
   );
 }
