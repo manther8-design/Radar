@@ -163,20 +163,23 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
                     {SUMMARY_FRAMES.map((f) => <td key={f} className="ws-tf"><Arrow a={r.frames[f].arrow} strength={r.frames[f].strength} /></td>)}
                     <td className="ws-lean" title={lean.votes.map((v) => `${v.source}: ${v.value >= 0 ? "+" : ""}${(v.value * 100).toFixed(0)}`).join(" · ") || "لا مصادر كافية"}>
                       {lean.side === "neutral" ? <span className="ws-flat">محايد</span> : (
-                        <span className={lean.side === "up" ? "ws-up" : "ws-down"}>
-                          {lean.side === "up" ? "▲ صاعد" : "▼ هابط"} <b>{lean.strength}%</b> <em>{lean.agree}/{lean.voters}</em>
+                        <span className={`ws-lean-cell ${lean.side === "up" ? "ws-up" : "ws-down"}`} dir="rtl">
+                          <span>{lean.side === "up" ? "▲ صاعد" : "▼ هابط"}</span>
+                          <b><bdi dir="ltr">{lean.strength}%</bdi></b>
+                          <em><bdi dir="ltr">{lean.agree}/{lean.voters}</bdi></em>
+                          <i className="ws-lean-bar" aria-hidden><i style={{ width: `${Math.min(100, lean.strength)}%` }} /></i>
                         </span>
                       )}
                     </td>
                     <td className="ws-num" title={r.trigger.basis}>{px(r.trigger.activate)}{r.trigger.activateDistPct !== null && <em> {pct(r.trigger.activateDistPct)}</em>}</td>
                     <td className="ws-num" title={r.trigger.basis}>{px(r.trigger.invalidate)}{r.trigger.invalidateDistPct !== null && <em> {pct(r.trigger.invalidateDistPct)}</em>}</td>
-                    <td>{r.radar.score === null ? "—" : <><b className={r.radar.score >= 75 ? "ws-up" : r.radar.score >= 55 ? "ws-mid" : ""}>{r.radar.score}</b> <em>{r.radar.timing}</em>{r.radar.early && <span className="ws-tag">تجميع مبكر</span>}</>}</td>
-                    <td className="ws-state">{r.radar.state ?? "—"}</td>
+                    <td>{r.radar.score === null ? "—" : <><b className={`ws-score ${r.radar.score >= 75 ? "is-hi" : r.radar.score >= 55 ? "is-mid" : ""}`}>{r.radar.score}</b> <em>{r.radar.timing}</em>{r.radar.early && <span className="ws-tag">تجميع مبكر</span>}</>}</td>
+                    <td className={`ws-state${r.radar.state && r.radar.state !== "لا تنبيه" ? " is-on" : ""}`} title={r.radar.state ?? ""}>{r.radar.state ?? "—"}</td>
                     <td className="ws-num">{px(r.target1)}</td>
                     <td className={`ws-num ${(r.rvol ?? 0) >= 2 ? "ws-up" : ""}`}>{r.rvol === null ? "—" : `${r.rvol.toFixed(1)}×`}</td>
                     <td>{r.flow ? <span className={r.flow.imbalance5m >= 0.1 ? "ws-up" : r.flow.imbalance5m <= -0.1 ? "ws-down" : ""}>{Math.round(r.flow.imbalance5m * 100)}% · {r.flow.volumeMultiple.toFixed(1)}×{r.flow.accumulation !== "NONE" ? " · تجميع" : ""}</span> : "—"}</td>
-                    <td>{r.options ? <span title="Hunt score · سيطرة الكول/البوت · عقود غير طبيعية">{r.options.hunt} · {r.options.skew >= 0 ? "C" : "P"}{Math.round(Math.abs(r.options.skew) * 100)}%{r.options.unusual ? ` · ${r.options.unusual}🐋` : ""}</span> : "—"}</td>
-                    <td className={r.news?.recent ? "ws-mid" : ""}>{r.news ? (r.news.recent ? `${r.news.tone === "POSITIVE" ? "+" : r.news.tone === "NEGATIVE" ? "−" : "?"} ${r.news.ageHours !== null ? `${r.news.ageHours.toFixed(0)}h` : ""}` : "لا") : "—"}</td>
+                    <td>{r.options ? <OptionsCell o={r.options} /> : "—"}</td>
+                    <td>{r.news ? <NewsCell n={r.news} /> : "—"}</td>
                     <td className={r.earningsInDays !== null && r.earningsInDays <= 14 ? "ws-down" : ""}>{r.earningsInDays === null ? "—" : `${Math.max(0, r.earningsInDays).toFixed(0)}d`}</td>
                     <td className="ws-num">{r.dataConfidence ?? "—"}</td>
                   </tr>
@@ -196,6 +199,29 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
   );
 }
 
+
+/** Options activity: hunt score, which side dominates (call/put), unusual contracts. */
+function OptionsCell({ o }: { o: { hunt: number; skew: number; unusual?: number | null } }) {
+  const side = Math.abs(o.skew) < 0.05 ? null : o.skew > 0 ? "كول" : "بوت";
+  return (
+    <span className="ws-opt" dir="rtl" title={`قوة الصيد ${o.hunt} · ${side ? `سيطرة ${side} ${Math.round(Math.abs(o.skew) * 100)}%` : "الكول والبوت متوازنان"}${o.unusual ? ` · ${o.unusual} عقود غير طبيعية` : ""}`}>
+      <b><bdi dir="ltr">{o.hunt}</bdi></b>
+      <span className={side === "كول" ? "ws-up" : side === "بوت" ? "ws-down" : "ws-flat"}>{side ? <>{side} <bdi dir="ltr">{Math.round(Math.abs(o.skew) * 100)}%</bdi></> : "متوازن"}</span>
+      {o.unusual ? <span className="ws-whale"><bdi dir="ltr">{o.unusual}</bdi>🐋</span> : null}
+    </span>
+  );
+}
+
+/** News: tone in words + age in hours (only when recent). */
+function NewsCell({ n }: { n: { recent: boolean; tone: string; ageHours: number | null } }) {
+  if (!n.recent) return <span className="ws-flat">لا</span>;
+  const t = n.tone === "POSITIVE" ? { l: "إيجابي", c: "ws-up" } : n.tone === "NEGATIVE" ? { l: "سلبي", c: "ws-down" } : { l: "خبر", c: "ws-mid" };
+  return (
+    <span className={`ws-news ${t.c}`} dir="rtl" title="آخر خبر وتوقيته">
+      <i aria-hidden />{t.l}{n.ageHours !== null ? <> <bdi dir="ltr">{n.ageHours.toFixed(0)}س</bdi></> : null}
+    </span>
+  );
+}
 
 function ageText(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

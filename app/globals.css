@@ -2419,3 +2419,44 @@ body{font-family:var(--font-ui)}
   .wave-monitor-grid.wm-v2{grid-template-columns:1fr}
   .wm-quiet small{display:none}
 }
+
+/* ─── v4.8 Watch 20 polish ─── */
+.ws{padding-bottom:62px} /* keep the last rows clear of the paper-trades dock */
+.ws-wrap{border-radius:12px;background:var(--bg-panel)}
+.ws-table th{font-size:11px;letter-spacing:.2px;padding:6px 6px;background:var(--bg-panel-alt)}
+.ws-table td{height:28px}
+.ws-row:hover td{background:var(--bg-hover)}
+.ws-up{color:var(--buy)}.ws-down{color:var(--sell)}.ws-mid{color:var(--accent)}.ws-flat{color:var(--text-muted)}
+.ws-lean-up td:nth-child(2){box-shadow:inset 3px 0 0 var(--buy)}.ws-lean-down td:nth-child(2){box-shadow:inset 3px 0 0 var(--sell)}
+/* symbol column stays visible when scrolling sideways */
+.ws-table th:nth-child(-n+2),.ws-row td:nth-child(-n+2){position:sticky;background:var(--bg-panel);z-index:1}
+.ws-table th:nth-child(1),.ws-row td:nth-child(1){left:0}
+.ws-table th:nth-child(2),.ws-row td:nth-child(2){left:18px}
+.ws-table th:nth-child(-n+2){z-index:2;background:var(--bg-panel-alt)}
+.ws-row:hover td:nth-child(-n+2){background:var(--bg-hover)}
+/* lean: words right-to-left, numbers isolated, strength bar */
+.ws-lean-cell{display:inline-grid;grid-template-columns:auto auto auto;grid-template-rows:auto 3px;column-gap:6px;row-gap:2px;align-items:baseline}
+.ws-lean-cell bdi,.ws-opt bdi,.ws-news bdi{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.ws-lean-bar{grid-column:1 / -1;display:block;height:3px;border-radius:2px;background:var(--bg-active);overflow:hidden}
+.ws-lean-bar i{display:block;height:100%;background:currentColor;opacity:.85}
+/* radar score badge */
+.ws-score{display:inline-block;min-width:24px;text-align:center;padding:0 5px;border-radius:5px;background:var(--bg-active);color:var(--text-secondary)}
+.ws-score.is-mid{background:var(--highlight-dim);color:var(--accent)}
+.ws-score.is-hi{background:var(--accent);color:var(--on-accent)}
+.ws-tag{background:var(--highlight-dim);color:var(--accent)}
+/* state: wider, readable, highlighted when there is an alert */
+.ws-state{max-width:210px;color:var(--text-muted);unicode-bidi:plaintext}
+.ws-state.is-on{color:var(--text-primary)}
+/* options & news */
+.ws-opt{display:inline-flex;gap:6px;align-items:center}
+.ws-opt b{min-width:14px;text-align:center}
+.ws-whale{font-size:11px;color:var(--accent)}
+.ws-news{display:inline-flex;gap:5px;align-items:center}
+.ws-news i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.ws-sess{background:var(--highlight-dim);color:var(--accent)}
+.ws-livedot{background:var(--buy);box-shadow:0 0 6px var(--buy)}
+.ws-sym:hover{color:var(--accent)}
+.ws-sym-input{border-color:var(--accent)}
+.ws-detail td{background:var(--highlight-dim)}
+/* the wave screen also leaves room for the dock */
+.wave-monitor-screen{padding-bottom:62px}
