@@ -66,3 +66,17 @@ Since 19 Oct 2026, Cboe C1 trades select single-stock and ETF options from **07:
   - Check weights: win rate when a check passes vs when it fails. A check that separates winners gets a positive lift automatically.
   - **Auto-blocks:** a condition becomes an entry block when it has n ≥ 15, a win rate at least 20 points below base and an average return of −10% or worse. The block can be turned off in the Performance tab.
   - **Learning journal:** the start of learning, new or lifted blocks, check weights changing sign, and exit rules applied or reverted.
+
+## v4.10 — إصلاح محاكاة الصفقات (من مراجعة أداء 2026-12-08)
+
+**1) إيقاف كاذب على أسعار ما قبل الافتتاح.** عند 07:30 نيويورك تُفتح عقود بعض الأسهم بعروض شراء صفرية
+أو فروق هائلة (bid 0 والمتوسط 2.35 مثلاً)، فكانت المحاكاة تغلق الصفقات «وقف» عند 0. الآن:
+- السعر يُقبل فقط إذا كان bid > 0 والفرق (ask−bid)/mid ≤ 50% في الجلسة و ≤ 25% خارجها.
+- المسار المحفوظ (للتعلم والضبط) لا يسجل إلا الأسعار السليمة.
+- ترحيل لمرة واحدة يعيد فتح الصفقات المغلقة على سعر مكسور (18 صفقة في البيانات المرسلة، منها 2 GO).
+
+**2) صفقات GO توقفت عن التحديث.** المحرك يتتبع فقط العقود داخل فلاتر المسح، فالعقود المتابعة التي خرجت منها
+(أو قلّ أجلها عن حد DTE) لم تعد تصلها أسعار. الآن:
+- الأسعار للصفقات وفحوص OI تأتي من كل رد سلسلة مباشرة (ذاكرة أسعار لمدة 10 دقائق).
+- الخادم يوسّع نطاق DTE تلقائياً ليشمل العقود المتابعة فقط.
+- الصفقات المفتوحة أولاً في قائمة المتابعة، وفحوص OI الأقدم من 4 أيام تُستبعد.

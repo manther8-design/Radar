@@ -128,6 +128,9 @@ let errorStreak = 0;
 /** Bumped on every watchlist change; a cycle that started on an older list stops ingesting. */
 let watchGen = 0;
 let cycleBusy = false;
+/** Latest raw quote per contract from chain polls (covers followed contracts outside the scan filters). */
+const liveQuotes = new Map<string, { bid: number | null; mid: number | null; oi: number | null; volume: number | null; at: number }>();
+const LIVE_QUOTE_TTL_MS = 10 * 60_000;
 let lastChainAt = 0;
 let lastMarketAt = 0;
 let lastTradeSince = new Map<string, number>();
@@ -351,7 +354,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               // the board's ideas + this stock's 40 strongest tracked rows.
               const strongest = (get().snapshot?.rows ?? []).filter((r) => r.contract.underlying === u).sort((a, b) => b.early.score - a.early.score).slice(0, 40).map((r) => r.contract.id);
               const learnIds = useLearnStore.getState().followIds().filter((id) => parseOcc(id)?.underlying === u);
-              const keepIds = [...new Set([...useTopBoardStore.getState().board.entries.filter((e) => e.underlying === u).map((e) => e.id), ...learnIds, ...strongest])].slice(0, 160);
+              const keepIds = [...new Set([...learnIds, ...useTopBoardStore.getState().board.entries.filter((e) => e.underlying === u).map((e) => e.id), ...strongest])].slice(0, 190);
               if (keepIds.length) q.set("keep", keepIds.join(","));
               const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(u)}?${q}`);
               if (status === 503 || body.status === "NO_LIVE_DATA") { noData = true; errorMsg = String(body.message ?? "NO LIVE DATA"); break; }
@@ -372,6 +375,13 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               await refreshSymbolContext(u);
               eng.setUnderlying(underlyingContext(u, rows.find((r) => r.underlyingPrice)?.underlyingPrice ?? null));
               eng.ingestChain(rows, Date.now());
+              // Raw quotes for followed contracts: the engine only tracks contracts inside the
+              // scan filters, so paper trades and OI checks read from this cache instead.
+              const qAt = Date.now();
+              for (const r of rows) {
+                const bid = r.quote?.bid ?? null, ask = r.quote?.ask ?? null;
+                liveQuotes.set(r.contract.id, { bid, mid: bid !== null && ask !== null && ask > 0 ? (bid + ask) / 2 : null, oi: r.openInterest, volume: r.dayVolume, at: qAt });
+              }
             }
             if (providerDown) {
               errorStreak = Math.min(errorStreak + 1, 6);
@@ -471,9 +481,15 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const today = nyTradingDate(t);
             const bids: Record<string, { bid: number | null; mid: number | null }> = {};
             const oiData: Record<string, { oi: number | null; volume: number | null }> = {};
+            for (const [id, q] of liveQuotes) {
+              if (t - q.at > LIVE_QUOTE_TTL_MS) { liveQuotes.delete(id); continue; }
+              bids[id] = { bid: q.bid, mid: q.mid };
+              oiData[id] = { oi: q.oi, volume: q.volume };
+            }
+            // Streamed engine quotes are newer than the last chain poll: they win.
             for (const r of snap.rows) {
               bids[r.contract.id] = { bid: r.metrics.bid, mid: r.metrics.mid };
-              oiData[r.contract.id] = { oi: r.metrics.openInterest, volume: r.metrics.dayVolume };
+              oiData[r.contract.id] = { oi: r.metrics.openInterest ?? oiData[r.contract.id]?.oi ?? null, volume: r.metrics.dayVolume ?? oiData[r.contract.id]?.volume ?? null };
             }
             if (session === "PRE" || session === "RTH" || session === "POST") {
               const closed = ls.updateTrades(bids, t, today, nyMin);

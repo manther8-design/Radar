@@ -52,6 +52,8 @@ export interface PaperTrade {
   path?: Array<[number, number]>;
   /** Keep following the contract after exit (for "what if" replays) until this time. */
   shadowUntil?: number;
+  /** Reopened after an exit on a broken quote (v4.10 repair). */
+  repaired?: boolean;
   /** Optional time stop in minutes (from tuning); default = 3 trading days. */
   maxHoldMin?: number | null;
 }
@@ -107,16 +109,49 @@ export function tradingDaysBetween(fromDate: string, toDate: string): number {
  * Advance an open trade with the latest bid. `today` is the NY date and
  * `nyMinute` the NY time; time exits happen at/after 15:50.
  */
+/** Max (ask − bid) / mid for a quote to count as tradable. Regular hours vs. pre/post-market. */
+export const MAX_SPREAD_RTH = 0.5;
+export const MAX_SPREAD_EXT = 0.25;
+const RTH_OPEN = 9 * 60 + 30;
+const RTH_CLOSE = 16 * 60;
+
+/**
+ * A bid we would trust to fill at. Rejects zero bids and quotes whose spread is
+ * absurd — typical at 07:30 (pre-market options open) and in the first seconds of
+ * the regular open, when market makers pull bids. Those quotes used to stop out
+ * trades at 0 while the mid was far higher.
+ */
+export function saneQuote(bid: number | null, mid: number | null, nyMinute: number): boolean {
+  if (bid === null || !(bid > 0)) return false;
+  if (mid === null || !(mid > 0)) return true; // no ask information: accept a positive bid
+  const spread = (2 * (mid - bid)) / mid; // (ask − bid) / mid
+  const rth = nyMinute >= RTH_OPEN && nyMinute < RTH_CLOSE;
+  return spread <= (rth ? MAX_SPREAD_RTH : MAX_SPREAD_EXT);
+}
+
+/**
+ * Was this exit taken on a broken quote? (bid 0, or bid far below the mid at the exit moment.)
+ * Used once to repair trades closed by the old simulator.
+ */
+export function exitLooksBroken(t: PaperTrade): boolean {
+  if (t.status === "OPEN" || t.exit === null) return false;
+  if (t.status === "WIN") return false;
+  if (t.exit <= 0) return true;
+  const m = t.lastMid ?? null;
+  return m !== null && m > 0 && (2 * (m - t.exit)) / m > MAX_SPREAD_RTH;
+}
+
 export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number, today: string, nyMinute: number, mid: number | null = null): PaperTrade {
+  const ok = saneQuote(bid, mid, nyMinute);
   if (t.status !== "OPEN") {
     // Closed: keep recording the path for counterfactual replays (shadow window).
-    if (bid !== null && bid >= 0 && t.shadowUntil && now <= t.shadowUntil) return { ...t, path: appendPath(t.path, (now - t.entryAt) / 60_000, bid) };
+    if (ok && t.shadowUntil && now <= t.shadowUntil) return { ...t, path: appendPath(t.path, (now - t.entryAt) / 60_000, bid!) };
     return t;
   }
   const next: PaperTrade = { ...t };
-  if (bid !== null && bid >= 0) next.path = appendPath(t.path, (now - t.entryAt) / 60_000, bid);
-  if (mid !== null && mid > 0) next.lastMid = mid;
-  if (bid !== null && bid >= 0) {
+  if (ok) next.path = appendPath(t.path, (now - t.entryAt) / 60_000, bid!);
+  if (mid !== null && mid > 0 && ok) next.lastMid = mid;
+  if (ok && bid !== null) {
     next.lastBid = bid; next.lastAt = now; next.maxBid = Math.max(t.maxBid, bid); next.minBid = Math.min(t.minBid ?? bid, bid);
     if (bid >= t.target) return { ...next, status: "WIN", exit: t.target, exitAt: now };
     if (bid <= t.stop) return { ...next, status: "LOSS", exit: bid, exitAt: now };

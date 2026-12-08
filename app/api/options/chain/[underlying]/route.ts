@@ -59,14 +59,27 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
   // Contracts the client is following (Top board) always come back, even after
   // their price left the scan range — otherwise their price would freeze.
   const keep = new Set((sp.get("keep") ?? "").split(",").map((x) => x.trim()).filter((x) => /^O:[A-Z0-9.]{1,10}\d{6}[CP]\d{8}$/.test(x)).slice(0, 200));
+  // Followed contracts can drift outside the DTE window (e.g. a held 12-09 put when the scan
+  // starts at 3 DTE). Widen the fetch just enough to include them; other rows keep the window.
+  const keepDtes = [...keep].map((id: string) => {
+    const m = /\d{6}(?=[CP]\d{8}$)/.exec(id);
+    if (!m) return null;
+    const ms = Date.parse(`20${m[0].slice(0, 2)}-${m[0].slice(2, 4)}-${m[0].slice(4, 6)}T21:00:00Z`);
+    return Number.isFinite(ms) ? (ms - now) / 86_400_000 : null;
+  }).filter((x): x is number => x !== null && x > -1);
+  const fetchDteMin = keepDtes.length ? Math.max(0, Math.min(dteMin, Math.floor(Math.min(...keepDtes)))) : dteMin;
+  const fetchDteMax = keepDtes.length ? Math.min(730, Math.max(dteMax, Math.ceil(Math.max(...keepDtes)))) : dteMax;
+  const widened = fetchDteMin < dteMin || fetchDteMax > dteMax;
+  const rowDte = (r: OptionChainRow) => (Date.parse(`${r.contract.expiration}T21:00:00Z`) - now) / 86_400_000;
   const priceFilter = (rows: OptionChainRow[]) => rows.filter((r) => {
     if (keep.has(r.contract.id)) return true;
+    if (widened) { const d = rowDte(r); if (d < dteMin - 1 || d > dteMax + 1) return false; }
     const p = r.lastTrade?.price ?? (r.quote ? (r.quote.bid + r.quote.ask) / 2 : null);
     return p === null ? false : p >= pmin * 0.5 && p <= pmax * 1.5;
   });
   if (provider === "thetadata") {
     try {
-      const c = await fetchThetaChain(underlying, { dteMin, dteMax, type: type === "call" || type === "put" ? type : undefined });
+      const c = await fetchThetaChain(underlying, { dteMin: fetchDteMin, dteMax: fetchDteMax, type: type === "call" || type === "put" ? type : undefined });
       const plan = thetaConfig().plan;
       return json({
         status: c.rows.length ? "LIVE" : "EMPTY",
@@ -82,7 +95,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
   }
   if (provider === "alpaca") {
     try {
-      const c = await fetchAlpacaChain(underlying, { dteMin, dteMax, type: type === "call" || type === "put" ? type : undefined, maxPages });
+      const c = await fetchAlpacaChain(underlying, { dteMin: fetchDteMin, dteMax: fetchDteMax, type: type === "call" || type === "put" ? type : undefined, maxPages });
       const testMode = providerTestMode(provider);
       return json({
         status: c.mode === "delayed" ? "DELAYED" : c.rows.length ? "LIVE" : "EMPTY",

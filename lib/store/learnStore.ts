@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { safeLocalStorage } from "@/lib/store/safeStorage";
-import { openPaperTrade, updatePaperTrade, returnPct, type PaperFeatures, type PaperTrade } from "@/lib/options/paperSim";
+import { openPaperTrade, updatePaperTrade, returnPct, exitLooksBroken, type PaperFeatures, type PaperTrade } from "@/lib/options/paperSim";
 import { confirmOi, newOiWatch, type OiWatch } from "@/lib/options/oiConfirm";
 import { buildModel, FEATURE_AR, type LearnedModel } from "@/lib/options/learning";
 import { describeExit, BUCKET_AR, type ExitParams } from "@/lib/options/tuning";
@@ -137,17 +137,33 @@ export const useLearnStore = create<LearnState>()(
         set({ oiWatch });
         return confirmed;
       },
-      followIds: () => [
-        ...get().trades.filter((t) => t.status === "OPEN" || (t.shadowUntil !== undefined && Date.now() <= t.shadowUntil && !!t.path)).map((t) => t.contractId),
-        ...get().oiWatch.filter((w) => w.verdict === "PENDING").map((w) => w.contractId),
-      ],
+      followIds: () => {
+        // Open trades first (they must never lose their price), then shadow windows, then
+        // recent next-day OI checks. OI checks older than 4 days are dropped from the feed:
+        // expired/illiquid contracts never resolve and would crowd the request.
+        const oiCutoff = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10);
+        return [...new Set([
+          ...get().trades.filter((t) => t.status === "OPEN").map((t) => t.contractId),
+          ...get().trades.filter((t) => t.status !== "OPEN" && t.shadowUntil !== undefined && Date.now() <= t.shadowUntil && !!t.path).map((t) => t.contractId),
+          ...get().oiWatch.filter((w) => w.verdict === "PENDING" && w.date >= oiCutoff).map((w) => w.contractId),
+        ])];
+      },
       oiVerdictFor: (id) => get().oiWatch.find((w) => w.contractId === id && w.verdict !== "PENDING") ?? null,
       resetTrades: () => set({ trades: [], model: emptyModel() }),
       rebuildModel: () => set({ model: buildModel(get().trades) }),
     }),
     {
       name: "oft-learn-v1",
-      version: 1,
+      version: 2,
+      // v2: reopen trades the old simulator closed on a broken quote (bid 0 / absurd spread,
+      // mostly at the 07:30 pre-market open). They resume from the next valid quote.
+      migrate: (persisted, version) => {
+        const p = (persisted ?? {}) as Partial<LearnState>;
+        if (version < 2 && Array.isArray(p.trades)) {
+          p.trades = p.trades.map((t) => (exitLooksBroken(t) ? { ...t, status: "OPEN" as const, exit: null, exitAt: null, repaired: true } : t));
+        }
+        return p as LearnState;
+      },
       storage: createJSONStorage(() => safeLocalStorage),
       skipHydration: true,
       partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn, exitParams: s.exitParams, autoBlock: s.autoBlock, journal: s.journal }),
