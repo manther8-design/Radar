@@ -61,8 +61,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
   const keep = new Set((sp.get("keep") ?? "").split(",").map((x) => x.trim()).filter((x) => /^O:[A-Z0-9.]{1,10}\d{6}[CP]\d{8}$/.test(x)).slice(0, 200));
   // Followed contracts can drift outside the DTE window (e.g. a held 12-09 put when the scan
   // starts at 3 DTE). Widen the fetch just enough to include them; other rows keep the window.
-  const keepDtes = [...keep].map((id: string) => {
-    const m = /\d{6}(?=[CP]\d{8}$)/.exec(id);
+  const keepDtes = [...keep].map((id) => {
+    const m = /\d{6}(?=[CP]\d{8}$)/.exec(String(id));
     if (!m) return null;
     const ms = Date.parse(`20${m[0].slice(0, 2)}-${m[0].slice(2, 4)}-${m[0].slice(4, 6)}T21:00:00Z`);
     return Number.isFinite(ms) ? (ms - now) / 86_400_000 : null;
