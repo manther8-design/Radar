@@ -22,6 +22,8 @@ export interface PaperFeatures {
   passed: string[];
   buyShareEstimated: boolean;
   oiConfirmed: boolean;
+  /** Price vs zero gamma at entry: "neg" below, "pos" above, "na" unknown (v4.12). */
+  gamma?: "neg" | "pos" | "na";
 }
 
 export interface PaperTrade {

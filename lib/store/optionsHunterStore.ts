@@ -37,7 +37,7 @@ import { diversify, DEFAULT_DIVERSIFY } from "@/lib/options/portfolio";
 import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
 import { parseOcc } from "@/lib/options/occ";
 import { parseYahooChart } from "@/lib/engine/watchSnapshot";
-import { gexNotes, type GexLevels } from "@/lib/options/gex";
+import { gexNotes, gexAdjust, gammaZone, FLIP_HYSTERESIS, type GexLevels } from "@/lib/options/gex";
 import { eventBlockAt } from "@/lib/options/catalysts";
 import { PREMARKET_UNIVERSE, rankPremarket, type PremarketInput, type PremarketPick } from "@/lib/options/premarket";
 
@@ -128,6 +128,9 @@ let errorStreak = 0;
 /** Bumped on every watchlist change; a cycle that started on an older list stops ingesting. */
 let watchGen = 0;
 let cycleBusy = false;
+/** Last side of each underlying versus its zero-gamma level (for crossing alerts). */
+const gammaSide = new Map<string, { side: "above" | "below"; flip: number }>();
+
 /** Latest raw quote per contract from chain polls (covers followed contracts outside the scan filters). */
 const liveQuotes = new Map<string, { bid: number | null; mid: number | null; oi: number | null; volume: number | null; at: number }>();
 const LIVE_QUOTE_TTL_MS = 10 * 60_000;
@@ -525,15 +528,39 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               notify(title, dayType.reasons.slice(0, 2).join(" · "), `regime-${dayType.kind}`, !get().soundOn);
               if (tg.configured && useTopBoardStore.getState().telegramOn) void postJson("/api/notify/telegram", { kind: "regime", regime: { kind: dayType.kind, strength: dayType.strength, reasons: dayType.reasons.slice(0, 6) } }).catch(() => undefined);
             }
+            // Zero-gamma crossings: alert once per crossing (with a small hysteresis band).
+            for (const g of Object.values(get().gex)) {
+              if (g.flip === null) { gammaSide.delete(g.underlying); continue; }
+              const px = tapeOf(g.underlying)?.price ?? null;
+              if (!px) continue;
+              const prev = gammaSide.get(g.underlying);
+              const side = px > g.flip * (1 + FLIP_HYSTERESIS) ? "above" : px < g.flip * (1 - FLIP_HYSTERESIS) ? "below" : prev?.side;
+              if (!side) continue;
+              gammaSide.set(g.underlying, { side, flip: g.flip });
+              if (prev && prev.side !== side && Math.abs(prev.flip - g.flip) / g.flip < 0.02) {
+                const title = `⚡ ${g.underlying} ${side === "below" ? "كسر الزيرو جاما للأسفل" : "تجاوز الزيرو جاما للأعلى"} (${g.flip})`;
+                const body = side === "below"
+                  ? `السعر ${px.toFixed(2)} تحت الانقلاب: جاما سلبية — الحركات تتضخم، الأفضلية للبوت والزخم.`
+                  : `السعر ${px.toFixed(2)} فوق الانقلاب: جاما إيجابية — الحركات تُكبح، توقّع ارتداداً ونطاقاً.`;
+                if (get().soundOn) playChime(side === "below" ? "warn" : "buy");
+                notify(title, body, `gamma-${g.underlying}-${side}`, !get().soundOn);
+                if (tg.configured && useTopBoardStore.getState().telegramOn) void postJson("/api/notify/telegram", { kind: "gamma", gamma: { title, body } }).catch(() => undefined);
+              }
+            }
             const ls = useLearnStore.getState();
             const hourKey = String(Math.floor(nyMin / 60)).padStart(2, "0");
+            const pxOf = (u: string) => tapeOf(u)?.price ?? null;
             const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints }).map((v0) => {
               // Next-day OI evidence + what paper trades taught us (bounded ±10).
               let v = v0;
               const oi = ls.oiVerdictFor(v.contractId);
               if (oi) v = { ...v, oiVerdict: oi.verdict, conviction: Math.max(0, Math.min(100, v.conviction + (oi.verdict === "OPENED" ? 6 : oi.verdict === "CLOSED" ? -4 : 0))) };
-              const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED", passed: v.checks.filter((c) => c.status === "pass").map((c) => c.key) });
+              const gx = get().gex[v.underlying];
+              const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED", passed: v.checks.filter((c) => c.status === "pass").map((c) => c.key), gamma: gammaZone(gx, pxOf(v.underlying)) });
               if (learned.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + learned.adjust)), learned };
+              // Dealer gamma: amplified vs dampened moves, and ideas pressing into a wall.
+              const ga = gexAdjust(gx, v.right, pxOf(v.underlying));
+              if (ga.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + ga.adjust)), risks: ga.adjust < 0 && ga.note ? [ga.note, ...v.risks] : v.risks };
               const adj = regimeAdjust(dayType.kind, v.right);
               if (!adj) return v;
               const conviction = Math.max(0, Math.min(100, v.conviction + adj));
@@ -546,6 +573,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const featuresOf = (e: (typeof events)[number]["entry"]): CandidateFeatures => ({
               hour: hourKey, underlying: e.underlying, dayType: dayType.kind, session, right: e.right, dteBucket: dteBucket(e.dte),
               premiumBucket: premiumBucket(e.ask ?? e.lastMid ?? 0), oiConfirmed: e.oiVerdict === "OPENED", passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
+              gamma: gammaZone(get().gex[e.underlying], pxOf(e.underlying)),
             });
             // Shadow trade for every idea that joins the board (entered at its ask, no signal needed):
             // lets the learner compare "GO signals" with "the board without a signal".
@@ -570,7 +598,12 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 dte: e.dte, earningsInDays: e.earningsInDays ?? null, marketModifier: mkt ? (e.right === "call" ? mkt.callModifier : mkt.putModifier) : null,
                 dayType: dayType.kind, session,
                 eventBlock: eventBlockAt(nyTradingDate(t), nyMin),
-                extraNotes: (() => { const g = get().gex[e.underlying]; return g && tape?.price ? gexNotes(g, e.right, tape.price) : []; })(),
+                extraNotes: (() => {
+                  const g = get().gex[e.underlying];
+                  if (!g || !tape?.price) return [];
+                  const ga = gexAdjust(g, e.right, tape.price);
+                  return [...(ga.note ? [`${ga.note} (${ga.adjust > 0 ? "+" : ""}${ga.adjust})`] : []), ...gexNotes(g, e.right, tape.price)];
+                })(),
                 learnedNote: e.learned?.adjust ? `التعلّم من النتائج: ${e.learned.adjust > 0 ? "+" : ""}${e.learned.adjust} (${e.learned.reasons[0] ?? ""})` : null,
               }, tape, nyMin, useTopBoardStore.getState().riskDollars, t);
             }
@@ -594,6 +627,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 conviction: e.conviction, okCount: sig.okCount, dayType: dayType.kind, session, hour: hourKey, right: e.right, underlying: e.underlying,
                 dteBucket: dteBucket(e.dte), premiumBucket: premiumBucket(ask), passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
                 buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
+                gamma: gammaZone(get().gex[e.underlying], pxOf(e.underlying)),
               };
               const xpo = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
               const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features, maxHoldMin: xpo.maxHoldMin });

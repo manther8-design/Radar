@@ -39,14 +39,16 @@ export const FEATURES: Array<[string, Fn]> = [
   ["dte", (f) => f.dteBucket],
   ["premium", (f) => f.premiumBucket],
   ["oiConfirmed", (f) => (f.oiConfirmed ? "yes" : "no")],
+  ["gamma", (f) => f.gamma ?? "na"],
   ...CHECK_KEYS.map((k) => [`check:${k}`, (f: CandidateFeatures) => ((f.passed ?? []).includes(k) ? "pass" : "no")] as [string, Fn]),
   ["right×dayType", (f) => `${f.right}·${f.dayType}`],
   ["right×hourBand", (f) => `${f.right}·${hourBand(f.hour)}`],
   ["right×session", (f) => `${f.right}·${f.session}`],
+  ["right×gamma", (f) => `${f.right}·${f.gamma ?? "na"}`],
 ];
 
 export const FEATURE_AR: Record<string, string> = {
-  hour: "الساعة", underlying: "السهم", dayType: "نوع اليوم", session: "الجلسة", right: "الاتجاه", dte: "أيام الانتهاء", premium: "سعر العقد", oiConfirmed: "تأكيد OI",
+  hour: "الساعة", underlying: "السهم", dayType: "نوع اليوم", session: "الجلسة", right: "الاتجاه", dte: "أيام الانتهاء", premium: "سعر العقد", oiConfirmed: "تأكيد OI", gamma: "منطقة الجاما", "right×gamma": "الاتجاه × الجاما",
   "check:money": "سؤال: مال جديد", "check:side": "سؤال: شراء أم بيع", "check:stock": "سؤال: تأكيد السهم", "check:liquidity": "سؤال: سهولة التداول", "check:math": "سؤال: الحركة واقعية", "check:timing": "سؤال: التوقيت",
   "right×dayType": "الاتجاه × نوع اليوم", "right×hourBand": "الاتجاه × وقت اليوم", "right×session": "الاتجاه × الجلسة",
 };
@@ -54,6 +56,7 @@ export const VALUE_AR = (v: string) => v
   .replace("TREND_DOWN", "هبوط عام").replace("TREND_UP", "صعود عام").replace("CHOP", "متذبذب").replace("UNKNOWN", "غير محدد")
   .replace("call", "كول").replace("put", "بوت").replace("PRE", "ما قبل الافتتاح").replace("RTH", "الرسمية")
   .replace("open", "أول ساعة").replace("morning", "الصباح").replace("midday", "الظهر").replace("late", "آخر اليوم")
+  .replace(/(^|·)neg$/, "$1تحت الزيرو جاما").replace(/(^|·)pos$/, "$1فوق الزيرو جاما").replace(/(^|·)na$/, "$1جاما غير محسوبة")
   .replace(/^pass$/, "نجح").replace(/^no$/, "لم ينجح").replace(/^yes$/, "نعم");
 
 export interface Lift { lift: number; n: number; winRate: number; avgReturn: number }

@@ -115,3 +115,40 @@ export function gexNotes(g: GexLevels, right: "call" | "put", price: number): st
   if (right === "put" && g.putWall !== null && g.putWall < price) out.push(`جدار البوت ${g.putWall} (${(((price - g.putWall) / price) * 100).toFixed(1)}%) — هدف/دعم محتمل`);
   return out;
 }
+
+/** Where price sits versus zero gamma: below = negative gamma (moves amplify), above = positive (moves dampen). */
+export type GammaZone = "neg" | "pos" | "na";
+
+export function gammaZone(g: GexLevels | null | undefined, price: number | null | undefined): GammaZone {
+  if (!g || !price || !(price > 0)) return "na";
+  if (g.flip !== null) return price < g.flip ? "neg" : "pos";
+  return g.regime === "NEGATIVE" ? "neg" : g.regime === "POSITIVE" ? "pos" : "na";
+}
+
+/** Distance to a wall (fraction of price) under which the move in that direction is considered capped. */
+export const WALL_NEAR = 0.006;
+
+/**
+ * Conviction adjustment from dealer gamma, bounded small (the learner measures whether it helps):
+ *  - Negative gamma: downside momentum is amplified → puts +6, calls −4.
+ *  - Positive gamma: moves are dampened → an idea pressing right into its wall (≤0.6%) −8.
+ */
+export function gexAdjust(g: GexLevels | null | undefined, right: "call" | "put", price: number | null | undefined): { adjust: number; note: string | null } {
+  if (!g || !price || !(price > 0)) return { adjust: 0, note: null };
+  const zone = gammaZone(g, price);
+  if (zone === "neg") {
+    return right === "put"
+      ? { adjust: 6, note: `جاما سلبية (تحت الزيرو جاما ${g.flip ?? ""}) — الهبوط يتضخم` }
+      : { adjust: -4, note: `جاما سلبية (تحت الزيرو جاما ${g.flip ?? ""}) — الصعود يحتاج قوة أكبر` };
+  }
+  if (zone === "pos") {
+    if (right === "call" && g.callWall !== null && g.callWall > price && (g.callWall - price) / price <= WALL_NEAR)
+      return { adjust: -8, note: `ملاصق لجدار الكول ${g.callWall} في جاما إيجابية — مساحة الصعود محدودة` };
+    if (right === "put" && g.putWall !== null && g.putWall < price && (price - g.putWall) / price <= WALL_NEAR)
+      return { adjust: -8, note: `ملاصق لجدار البوت ${g.putWall} في جاما إيجابية — مساحة الهبوط محدودة` };
+  }
+  return { adjust: 0, note: null };
+}
+
+/** Hysteresis band around the flip for crossing alerts (avoid flapping on noise). */
+export const FLIP_HYSTERESIS = 0.001;
