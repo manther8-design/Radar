@@ -31,7 +31,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ underlying:
     const chain = await fetchThetaChain(underlying, { dteMin: 0, dteMax: 45 });
     const spot = chain.rows.find((r) => r.underlyingPrice)?.underlyingPrice ?? null;
     if (!spot) return json({ status: "NO_DATA", message: "Underlying price unavailable (needs Alpaca keys)" }, 503);
-    const gex = computeGex(underlying, spot, chain.rows.map((r) => ({ strike: r.contract.strike, right: r.contract.right, openInterest: r.openInterest, gamma: r.greeks.gamma })), Date.now());
+    const now = Date.now();
+    const gex = computeGex(underlying, spot, chain.rows.map((r) => ({
+      strike: r.contract.strike, right: r.contract.right, openInterest: r.openInterest, gamma: r.greeks.gamma,
+      iv: r.impliedVolatility,
+      t: Math.max(0, (Date.parse(`${r.contract.expiration}T21:00:00Z`) - now) / (365 * 86_400_000)),
+    })), now);
     if (!gex) return json({ status: "NO_DATA", message: "Not enough strikes with OI and gamma" }, 503);
     cache.set(underlying, { at: Date.now(), body: gex });
     return json({ status: "OK", gex });

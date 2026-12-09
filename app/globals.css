@@ -2477,3 +2477,7 @@ body{font-family:var(--font-ui)}
 .r40-verdict ul{margin:6px 0;padding-inline-start:18px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.6}
 .r40-verdict li.is-good::marker{color:var(--buy)}.r40-verdict li.is-bad::marker{color:var(--sell)}.r40-verdict li.is-warn::marker{color:var(--accent)}
 .r40-verdict small{color:var(--text-muted);font-size:11px}
+
+/* v4.11: index tile notes may start with a signed number */
+.rg-note{unicode-bidi:plaintext}
+.rg-chip .num{direction:ltr;unicode-bidi:isolate}

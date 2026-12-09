@@ -7,7 +7,48 @@
  * GEX at/below spot), gamma flip (where cumulative net GEX by strike crosses
  * zero — an approximation of the zero-gamma level). Approximate by design.
  */
-export interface GexInput { strike: number; right: "call" | "put"; openInterest: number | null; gamma: number | null }
+export interface GexInput {
+  strike: number; right: "call" | "put"; openInterest: number | null; gamma: number | null;
+  /** Implied volatility (decimal) and time to expiry in years — enable the true zero-gamma profile. */
+  iv?: number | null; t?: number | null;
+}
+
+const RATE = 0.04;
+/** Black-Scholes gamma (same for calls and puts). */
+export function bsGamma(S: number, K: number, T: number, sigma: number, r = RATE): number {
+  if (!(S > 0 && K > 0 && T > 0 && sigma > 0)) return 0;
+  const sq = sigma * Math.sqrt(T);
+  const d1 = (Math.log(S / K) + (r + (sigma * sigma) / 2) * T) / sq;
+  return Math.exp(-0.5 * d1 * d1) / Math.sqrt(2 * Math.PI) / (S * sq);
+}
+
+/** Search window around spot for the zero-gamma level. Beyond it the level is meaningless for trading. */
+export const FLIP_RANGE = 0.15;
+
+/**
+ * Zero gamma (gamma flip) the standard way: re-price every contract's gamma at
+ * hypothetical spot prices and find where total dealer GEX changes sign. Returns
+ * the crossing nearest to spot within ±FLIP_RANGE, or null if GEX keeps one sign.
+ */
+export function zeroGammaProfile(spot: number, rows: GexInput[]): { flip: number | null; netAtSpot: number } | null {
+  const usable = rows.filter((r) => (r.openInterest ?? 0) > 0 && (r.iv ?? 0) > 0.01 && (r.iv ?? 0) < 5 && (r.t ?? 0) > 0);
+  if (usable.length < 8) return null;
+  const net = (S: number) => usable.reduce((s, r) => s + (r.right === "call" ? 1 : -1) * bsGamma(S, r.strike, Math.max(r.t!, 1 / (365 * 24)), r.iv!) * r.openInterest! * 100 * S * S * 0.01, 0);
+  const steps = 120;
+  const lo = spot * (1 - FLIP_RANGE), hi = spot * (1 + FLIP_RANGE);
+  let best: number | null = null;
+  let prevS = lo, prevV = net(lo);
+  for (let i = 1; i <= steps; i++) {
+    const S = lo + ((hi - lo) * i) / steps;
+    const v = net(S);
+    if (prevV !== 0 && Math.sign(v) !== Math.sign(prevV)) {
+      const x = prevS + (S - prevS) * (Math.abs(prevV) / (Math.abs(prevV) + Math.abs(v)));
+      if (best === null || Math.abs(x - spot) < Math.abs(best - spot)) best = x;
+    }
+    prevS = S; prevV = v;
+  }
+  return { flip: best, netAtSpot: net(spot) };
+}
 export interface GexLevels {
   underlying: string;
   spot: number;
@@ -40,18 +81,28 @@ export function computeGex(underlying: string, spot: number, rows: GexInput[], a
     if (k >= spot && c.call > cw) { cw = c.call; callWall = k; }
     if (k <= spot && c.put > pw) { pw = c.put; putWall = k; }
   }
-  let cum = 0, flip: number | null = null, prevK: number | null = null, prevCum = 0;
-  for (const k of strikes) {
-    const c = by.get(k)!;
-    cum += c.call - c.put;
-    if (prevK !== null && Math.sign(cum) !== Math.sign(prevCum) && prevCum !== 0) {
-      // linear interpolation between strikes
-      flip = prevK + (k - prevK) * (Math.abs(prevCum) / (Math.abs(prevCum) + Math.abs(cum)));
-      if (Math.abs(flip - spot) / spot < 0.15) break;
+  // Preferred: true zero-gamma profile (needs IV + expiry per contract).
+  const profile = zeroGammaProfile(spot, rows);
+  let flip: number | null = null;
+  let regime: GexLevels["regime"];
+  if (profile) {
+    flip = profile.flip;
+    regime = profile.netAtSpot > 0 ? "POSITIVE" : profile.netAtSpot < 0 ? "NEGATIVE" : "UNKNOWN";
+  } else {
+    // Fallback: cumulative net GEX by strike; only a crossing near spot counts
+    // (a far-away crossing — e.g. 69 for NVDA at 133 — is noise from deep OTM strikes).
+    let cum = 0, prevK: number | null = null, prevCum = 0;
+    for (const k of strikes) {
+      const c = by.get(k)!;
+      cum += c.call - c.put;
+      if (prevK !== null && prevCum !== 0 && Math.sign(cum) !== Math.sign(prevCum)) {
+        const x = prevK + (k - prevK) * (Math.abs(prevCum) / (Math.abs(prevCum) + Math.abs(cum)));
+        if (Math.abs(x - spot) / spot <= FLIP_RANGE && (flip === null || Math.abs(x - spot) < Math.abs(flip - spot))) flip = x;
+      }
+      prevK = k; prevCum = cum;
     }
-    prevK = k; prevCum = cum;
+    regime = flip === null ? (netGex > 0 ? "POSITIVE" : netGex < 0 ? "NEGATIVE" : "UNKNOWN") : spot >= flip ? "POSITIVE" : "NEGATIVE";
   }
-  const regime = flip === null ? (netGex > 0 ? "POSITIVE" : netGex < 0 ? "NEGATIVE" : "UNKNOWN") : spot >= flip ? "POSITIVE" : "NEGATIVE";
   return { underlying, spot, netGex, callWall, putWall, flip: flip !== null ? Math.round(flip * 100) / 100 : null, regime, strikes: by.size, at };
 }
 
