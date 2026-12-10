@@ -24,11 +24,12 @@ export async function GET(req: NextRequest) {
       const write = (event: string, data: unknown) => {
         try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { /* closed */ }
       };
+      // The open chart: trades + quotes, first claim on the plan's symbol budget.
       const unsubscribe = alpacaStockHub().subscribe(symbol, (e: HubEvent) => {
         if (e.type === "status") write("status", e);
         else if (e.type === "trade" && e.trade.symbol === symbol) write("trade", e.trade);
         else if (e.type === "quote" && e.quote.symbol === symbol) write("quote", e.quote);
-      });
+      }, { quotes: true, priority: 2 });
       const ping = setInterval(() => write("ping", { t: Date.now() }), 15_000);
       cleanup = () => { clearInterval(ping); unsubscribe(); try { controller.close(); } catch { /* already closed */ } };
       req.signal.addEventListener("abort", () => cleanup?.());

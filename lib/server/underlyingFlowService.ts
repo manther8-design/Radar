@@ -29,7 +29,7 @@ class UnderlyingFlowService {
       const off = alpacaStockHub().subscribe(sym, (e: HubEvent) => {
         if (e.type === "trade" && e.trade.symbol === sym) this.book.ingestTrade(e.trade);
         else if (e.type === "quote" && e.quote.symbol === sym) this.book.ingestQuote(e.quote);
-      });
+      }, { quotes: true, priority: 1 });
       this.subs.set(sym, { off, lastRequested: now });
     }
     if (!this.sweeper) this.sweeper = setInterval(() => this.sweep(), 60_000);

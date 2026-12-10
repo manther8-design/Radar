@@ -22,6 +22,7 @@ export function isRegularHoursNow(): boolean {
 /** Plain-Arabic reason for common Alpaca relay errors. */
 export function feedErrorHint(err: string | undefined): string | null {
   if (!err) return null;
+  if (/405|symbol limit/i.test(err)) return "تجاوز حد الرموز في خطة Alpaca المجانية — حدّث للإصدار 4.17 الذي يوزع الرموز داخل الحد";
   if (/406|connection limit/i.test(err)) return "مفاتيح Alpaca مستخدمة في جهاز أو برنامج آخر (الخطة المجانية تسمح باتصال واحد فقط)";
   if (/401|402|auth/i.test(err)) return "مفاتيح Alpaca غير صحيحة أو منتهية";
   if (/not configured|503/i.test(err)) return "مفاتيح Alpaca غير مضبوطة في .env.local";
