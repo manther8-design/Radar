@@ -8,6 +8,7 @@ import { useSummaryContextStore } from "@/lib/store/summaryContextStore";
 import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
 import { underlyingHeat } from "@/lib/options/heat";
 import type { UnderlyingFlowSummary } from "@/lib/marketdata/underlyingFlowBook";
+import { useHunterShare, listenHunterShare, SHARE_TTL_MS } from "@/lib/store/hunterShare";
 
 const FRAME_LABEL: Record<string, string> = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D", "1w": "1W" };
 const SORTS: Array<{ id: SummarySortKey; label: string }> = [
@@ -45,8 +46,11 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
   const removeSymbol = useWatchBoardStore((s) => s.removeSymbol);
   const resetDefaults = useWatchBoardStore((s) => s.resetDefaults);
   const ctx = useSummaryContextStore((s) => s.ctx);
-  const hunterFlows = useOptionsHunterStore((s) => s.underlyingFlows);
+  const localHunterFlows = useOptionsHunterStore((s) => s.underlyingFlows);
   const hunterSnap = useOptionsHunterStore((s) => s.snapshot);
+  // The radar usually runs in its own tab: use its broadcast summary when this tab has none.
+  const shared = useHunterShare();
+  React.useEffect(() => listenHunterShare(), []);
   const [sort, setSort] = React.useState<SummarySortKey>("watch");
   const [filter, setFilter] = React.useState<"all" | "up" | "down">("all");
   const [addVal, setAddVal] = React.useState("");
@@ -78,7 +82,6 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
     return () => { alive = false; clearInterval(id); };
   }, []);
 
-  const heat = React.useMemo(() => underlyingHeat(hunterSnap?.rows ?? [], hunterFlows), [hunterSnap, hunterFlows]);
   // Clock lives in state (0 during SSR) so server and client HTML match.
   const [nowMs, setNowMs] = React.useState(0);
   React.useEffect(() => {
@@ -86,6 +89,11 @@ export default function WatchSummaryTable({ cards }: { cards: WatchCardState[] }
     const id = setInterval(() => setNowMs(Date.now()), 5_000);
     return () => clearInterval(id);
   }, []);
+  const sharedFresh = shared.at > 0 && nowMs > 0 && nowMs - shared.at < SHARE_TTL_MS;
+  const localHeat = React.useMemo(() => underlyingHeat(hunterSnap?.rows ?? [], localHunterFlows), [hunterSnap, localHunterFlows]);
+  const useShared = !hunterSnap?.rows?.length && sharedFresh;
+  const heat = useShared ? shared.heat : localHeat;
+  const hunterFlows = useShared ? shared.flows : localHunterFlows;
   const priceInfo: Record<string, { at: number | null; session: string; live: boolean }> = {};
   const rows: Array<{ row: SummaryRow; index: number }> = symbols.map((sym, index) => {
     const found = cards.find((c) => c.symbol === sym) ?? cards[index];

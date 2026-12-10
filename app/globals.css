@@ -2489,3 +2489,11 @@ a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
 
 /* v4.14: Arabic gate reasons read right-to-left inside the LTR banner */
 .signal-reasons{unicode-bidi:isolate;text-align:start}
+
+/* v4.15: Yahoo extended-hours price next to the live (IEX) price */
+.ext-quote{display:inline-flex;align-items:baseline;gap:6px;margin-inline-start:10px;padding:3px 10px;border-radius:999px;font-size:12px;background:var(--highlight-dim);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);white-space:nowrap}
+.ext-quote em{font-style:normal;color:var(--accent);font-size:11px}
+.ext-quote b{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.ext-quote small{color:var(--text-muted);font-size:11px}
+.ext-quote small.up{color:var(--buy)}.ext-quote small.down{color:var(--sell)}
+@media (max-width:900px){.ext-quote small:last-child{display:none}}

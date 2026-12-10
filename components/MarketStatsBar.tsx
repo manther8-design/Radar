@@ -8,6 +8,7 @@ import { Stat } from "@/components/ui/Primitives";
 import { AssetLogo } from "@/components/AssetLogo";
 import { assetFor } from "@/lib/config/instruments";
 import { currencyForStockSymbol, stockListingLabel } from "@/lib/config/venues";
+import { ExtendedHoursQuote } from "@/components/ExtendedHoursQuote";
 import { zTone } from "./VolumeZScorePanel";
 import { regimeTone } from "./OpenInterestPanel";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -125,6 +126,7 @@ export default function MarketStatsBar() {
         <span className={`change-pill ${change >= 0 ? "up" : "down"}`}>
           {change >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(changePct), 2, false)}
         </span>
+        <ExtendedHoursQuote symbol={symbol} enabled={marketType === "stocks" && venue === "alpaca-stocks" && !symbol.includes(".")} />
       </div>
       <div className="hero-stats">
         {/* One row. Lower-priority stats drop out as the strip narrows (see .hero-stats in globals.css). */}
