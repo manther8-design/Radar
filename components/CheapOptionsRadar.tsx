@@ -73,12 +73,12 @@ function SortTh({ k, cur, set, children }: { k: HunterSortKey; cur: HunterSortKe
   return <th className={`co-sortable${cur === k ? " is-sorted" : ""}`} onClick={() => set(k)} title="ترتيب من الأعلى">{children}{cur === k ? " ▼" : ""}</th>;
 }
 
-export default function CheapOptionsRadar({ overlay = false, onClose }: { overlay?: boolean; onClose?: () => void } = {}) {
+export default function CheapOptionsRadar({ overlay = false, page = false, onClose }: { overlay?: boolean; page?: boolean; onClose?: () => void } = {}) {
   const st = useOptionsHunterStore();
   const [tab, setTab] = React.useState<Tab>("top10");
   const [selected, setSelected] = React.useState<string | null>(null);
   const [fullState, setFull] = React.useState(false);
-  const full = overlay || fullState;
+  const full = overlay || page || fullState;
   React.useEffect(() => { void useOptionsHunterStore.persist.rehydrate(); void useRiskStore.persist.rehydrate(); void useOptionsHunterStore.getState().checkTelegram(); }, []);
   const [tgMsg, setTgMsg] = React.useState<string | null>(null);
   const [view, setViewState] = React.useState<ViewMode>("focus");
@@ -142,9 +142,11 @@ export default function CheapOptionsRadar({ overlay = false, onClose }: { overla
             ? <button type="button" className="cor-btn cor-btn-icon" title={`اختبار تيليجرام · ${st.telegram.sent} sent${st.telegram.lastError ? ` · ${st.telegram.lastError}` : ""}`} onClick={async () => setTgMsg(await st.testTelegram())}>✈</button>
             : <span className="cor-badge" title="TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID">Telegram غير مهيأ</span>}
           <button type="button" className="cor-btn cor-btn-icon" title={st.soundOn ? "الصوت يعمل" : "الصوت متوقف"} onClick={() => { unlockAudio(); st.toggleSound(); }}>{st.soundOn ? "🔔" : "🔕"}</button>
-          {overlay
-            ? <button type="button" className="cor-btn cor-btn-icon" title="إغلاق" onClick={onClose}>✕</button>
-            : <button type="button" className="cor-btn cor-btn-icon" title={full ? "تصغير" : "شاشة كاملة"} onClick={() => setFull((v: boolean) => !v)}>{full ? "⤡" : "⤢"}</button>}
+          {page
+            ? <a className="cor-btn" href="/" target="_blank" rel="noopener" title="فتح الشاشة الرئيسية في تبويب جديد">الشاشة الرئيسية ↗</a>
+            : overlay
+              ? <button type="button" className="cor-btn cor-btn-icon" title="إغلاق" onClick={onClose}>✕</button>
+              : <button type="button" className="cor-btn cor-btn-icon" title={full ? "تصغير" : "شاشة كاملة"} onClick={() => setFull((v: boolean) => !v)}>{full ? "⤡" : "⤢"}</button>}
         </div>
       </header>
 

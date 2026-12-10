@@ -152,8 +152,9 @@ export const MAX_MICRO_EVENTS = 500;
 
 const INITIAL_SETTINGS: TerminalSettings = {
   symbol: "NVDA",
-  venue: "demo-stocks",
-  selectedVenues: ["demo-stocks"],
+  // Live Alpaca tape by default when keys are configured (falls back to Yahoo demo otherwise).
+  venue: preferredStocksVenue("NVDA"),
+  selectedVenues: [preferredStocksVenue("NVDA")],
   marketType: "stocks",
   timeframe: "5m",
   tickSize: 0.05,

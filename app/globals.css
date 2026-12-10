@@ -2481,3 +2481,8 @@ body{font-family:var(--font-ui)}
 /* v4.11: index tile notes may start with a signed number */
 .rg-note{unicode-bidi:plaintext}
 .rg-chip .num{direction:ltr;unicode-bidi:isolate}
+
+/* v4.13: options radar as its own page; launcher is a link */
+.options-page{min-height:100vh;background:var(--bg-base)}
+a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
+.cor a.cor-btn{text-decoration:none;display:inline-flex;align-items:center}

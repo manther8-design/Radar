@@ -50,7 +50,6 @@ import type { PanelVisibility } from "@/lib/types/market";
 import InstitutionalOpportunityPanel from "@/components/InstitutionalOpportunityPanel";
 import InstitutionalMultiStockRadar from "@/components/InstitutionalMultiStockRadar";
 import EquityTradeFlowPanel from "@/components/EquityTradeFlowPanel";
-import CheapOptionsRadar from "@/components/CheapOptionsRadar";
 
 const STUDIES: { key: keyof PanelVisibility; Component: React.ComponentType; perpOnly?: boolean }[] = [
   { key: "preWave", Component: PreWavePanel },
@@ -106,7 +105,6 @@ function SessionTerminal() {
   const [obiHeight, setObiHeight] = React.useState(160);
   const [bookShare, setBookShare] = React.useState(0.56);
   const [showWaveFootprint, setShowWaveFootprint] = React.useState(false);
-  const [showHunter, setShowHunter] = React.useState(false);
   const sidebarRef = React.useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -119,6 +117,13 @@ function SessionTerminal() {
     void import("@/lib/store/riskStore").then((m) => m.useRiskStore.persist.rehydrate());
     void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
     void import("@/lib/store/learnStore").then(async (m) => { await m.useLearnStore.persist.rehydrate(); m.useLearnStore.getState().rebuildModel(); });
+    // The options radar runs in its own tab: follow its paper trades / board via storage events.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "oft-learn-v1") void import("@/lib/store/learnStore").then((m) => m.useLearnStore.persist.rehydrate());
+      if (e.key === "oft-top10-v1") void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useLayoutEffect(() => {
@@ -239,8 +244,8 @@ function SessionTerminal() {
       <AlertToasts />
       <PaperLiveDock />
       {/* Options Whale Hunter: always reachable, independent of the main layout height */}
-      <button type="button" className="cor-launcher" onClick={() => setShowHunter(true)} aria-label="Cheap Options Whale Hunter">🐋 ماسح الخيارات</button>
-      {showHunter && <CheapOptionsRadar overlay onClose={() => setShowHunter(false)} />}
+      {/* Opens the options radar in its own browser tab; this page is not reloaded. */}
+      <a className="cor-launcher" href="/options" target="_blank" rel="noopener" aria-label="Cheap Options Whale Hunter — new tab">🐋 ماسح الخيارات</a>
     </div>
   );
 }
