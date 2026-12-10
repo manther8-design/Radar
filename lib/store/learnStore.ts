@@ -5,7 +5,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { safeLocalStorage } from "@/lib/store/safeStorage";
+import { fileBackedStorage } from "@/lib/store/fileStorage";
 import { openPaperTrade, updatePaperTrade, returnPct, exitLooksBroken, type PaperFeatures, type PaperTrade } from "@/lib/options/paperSim";
 import { confirmOi, newOiWatch, type OiWatch } from "@/lib/options/oiConfirm";
 import { buildModel, FEATURE_AR, type LearnedModel } from "@/lib/options/learning";
@@ -170,7 +170,7 @@ export const useLearnStore = create<LearnState>()(
         }
         return p as LearnState;
       },
-      storage: createJSONStorage(() => safeLocalStorage),
+      storage: createJSONStorage(() => fileBackedStorage),
       skipHydration: true,
       partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn, exitParams: s.exitParams, autoBlock: s.autoBlock, journal: s.journal }),
     },

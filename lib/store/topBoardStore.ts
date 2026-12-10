@@ -2,7 +2,7 @@
 /** Persisted daily Top-10 board (one trading day + 10-day archive). */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { safeLocalStorage } from "@/lib/store/safeStorage";
+import { fileBackedStorage } from "@/lib/store/fileStorage";
 import { emptyBoard, updateTopBoard, type BoardEvent, type TopBoardState } from "@/lib/options/topBoard";
 import type { AnalystView } from "@/lib/options/analyst";
 import type { EntrySignal } from "@/lib/options/entrySignal";
@@ -77,7 +77,7 @@ export const useTopBoardStore = create<TopBoardStore>()(
       name: "oft-top10-v1",
       version: 2,
       migrate: (persisted) => ({ topN: 50, maxPremium: 2, ...(persisted as object) }) as never,
-      storage: createJSONStorage(() => safeLocalStorage),
+      storage: createJSONStorage(() => fileBackedStorage),
       skipHydration: true,
       partialize: (s) => ({ board: s.board, telegramOn: s.telegramOn, riskDollars: s.riskDollars, topN: s.topN, maxPremium: s.maxPremium, diversify: s.diversify }),
     },
