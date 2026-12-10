@@ -5,6 +5,8 @@
 import type { FootprintCandle, Timeframe } from "@/lib/types/market";
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
 
+const AR_LEAN: Record<string, string> = { buy: "صعود", sell: "هبوط", wait: "انتظار" };
+
 export type HtfLean = "buy" | "sell" | "wait";
 
 export interface HtfBiasState {
@@ -98,10 +100,12 @@ export function calcHtfBias(candles: FootprintCandle[]): HtfBiasState {
     tf1d,
     confirm,
     aligned,
+    // Arabic words only between the Latin "HTF" and the end — no mixed "15م:sell" tokens that
+    // the bidi algorithm reorders into gibberish.
     summary:
       confirm === "wait"
-        ? `HTF غير متفق (15م:${tf15} · 1س:${tf1h} · يوم:${tf1d})`
-        : `HTF يؤكد ${confirm === "buy" ? "صعود" : "هبوط"} (15م:${tf15} · 1س:${tf1h} · يوم:${tf1d})`,
+        ? `الإطار الأعلى غير متفق — 15د ${AR_LEAN[tf15]} · ساعة ${AR_LEAN[tf1h]} · يومي ${AR_LEAN[tf1d]}`
+        : `الإطار الأعلى يؤكد ${confirm === "buy" ? "الصعود" : "الهبوط"} — 15د ${AR_LEAN[tf15]} · ساعة ${AR_LEAN[tf1h]} · يومي ${AR_LEAN[tf1d]}`,
   };
 }
 

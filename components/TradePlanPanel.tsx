@@ -18,6 +18,8 @@ export default function TradePlanPanel() {
   const session = useSessionStore((s) => s.session);
   const active = useTradeStore((s) => s.active);
   const history = useTradeStore((s) => s.history);
+  // Only this symbol's last trade (a BTCUSDT trade under NVDA was confusing).
+  const lastHere = history.find((h) => h.symbol.toUpperCase() === symbol.toUpperCase()) ?? null;
   const autoOpen = useTradeStore((s) => s.autoOpenFromSignal);
   const openPlan = useTradeStore((s) => s.openPlan);
   const closeActive = useTradeStore((s) => s.closeActive);
@@ -152,14 +154,14 @@ export default function TradePlanPanel() {
         </div>
       )}
 
-      {history.length > 0 && !active && (
+      {lastHere && !active && (
         <div className="trade-history">
           Last:{" "}
-          <span className={`tone-${history[0].side === "buy" ? "buy" : "sell"}`}>
-            {history[0].side.toUpperCase()}
+          <span className={`tone-${lastHere.side === "buy" ? "buy" : "sell"}`}>
+            {lastHere.side.toUpperCase()}
           </span>{" "}
-          {history[0].symbol} · {history[0].closeReason ?? "—"} ·{" "}
-          {history[0].targets.filter((t) => t.hit).length}/5 TP
+          {lastHere.symbol} · {lastHere.closeReason ?? "—"} ·{" "}
+          {lastHere.targets.filter((t) => t.hit).length}/5 TP
         </div>
       )}
     </section>

@@ -134,8 +134,8 @@ export default function SignalBanner() {
           ? `${wavePct}% ${odds.lean === "up" ? "↑" : odds.lean === "down" ? "↓" : "∿"}`
           : `${signal.score}/5`}
       </span>
-      <span className="signal-reasons">
-        {[...signal.reasons.slice(0, 3), signal.holdHint].filter(Boolean).join(" · ") || hint}
+      <span className="signal-reasons" dir="rtl">
+        {[...new Set([...signal.reasons.slice(0, 3), signal.holdHint].filter(Boolean))].join(" · ") || hint}
       </span>
       <span className="signal-meta">
         px {price}

@@ -2486,3 +2486,6 @@ body{font-family:var(--font-ui)}
 .options-page{min-height:100vh;background:var(--bg-base)}
 a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
 .cor a.cor-btn{text-decoration:none;display:inline-flex;align-items:center}
+
+/* v4.14: Arabic gate reasons read right-to-left inside the LTR banner */
+.signal-reasons{unicode-bidi:isolate;text-align:start}
