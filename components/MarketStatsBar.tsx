@@ -9,6 +9,7 @@ import { AssetLogo } from "@/components/AssetLogo";
 import { assetFor } from "@/lib/config/instruments";
 import { currencyForStockSymbol, stockListingLabel } from "@/lib/config/venues";
 import { ExtendedHoursQuote } from "@/components/ExtendedHoursQuote";
+import { FeedHealthChip, useFeedStall } from "@/components/FeedHealth";
 import { zTone } from "./VolumeZScorePanel";
 import { regimeTone } from "./OpenInterestPanel";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -59,6 +60,9 @@ export default function MarketStatsBar() {
   }, [flowBars, liveBar, marketType]);
 
   const last = ticker?.price ?? session?.last ?? 0;
+  const connections = useSessionStore((s) => s.connections);
+  const liveStock = marketType === "stocks" && venue === "alpaca-stocks" && !symbol.includes(".");
+  const stall = useFeedStall(ticker?.timestamp ?? null, connections[venue], liveStock);
   const decimals = priceDecimals(tickSize, last);
   const px = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? "—" : formatPriceValue(v, decimals));
   const change = session ? last - session.open : 0;
@@ -126,7 +130,8 @@ export default function MarketStatsBar() {
         <span className={`change-pill ${change >= 0 ? "up" : "down"}`}>
           {change >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(changePct), 2, false)}
         </span>
-        <ExtendedHoursQuote symbol={symbol} enabled={marketType === "stocks" && venue === "alpaca-stocks" && !symbol.includes(".")} />
+        <ExtendedHoursQuote symbol={symbol} enabled={liveStock} stale={stall.stalled} />
+        <FeedHealthChip {...stall} />
       </div>
       <div className="hero-stats">
         {/* One row. Lower-priority stats drop out as the strip narrows (see .hero-stats in globals.css). */}

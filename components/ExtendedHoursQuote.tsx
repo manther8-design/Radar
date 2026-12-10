@@ -17,19 +17,19 @@ function nyMinuteNow(): { min: number; weekday: boolean } {
   return { min: h * 60 + m, weekday: wd !== "Sat" && wd !== "Sun" };
 }
 
-export function ExtendedHoursQuote({ symbol, enabled }: { symbol: string; enabled: boolean }) {
+export function ExtendedHoursQuote({ symbol, enabled, stale = false }: { symbol: string; enabled: boolean; stale?: boolean }) {
   const [q, setQ] = React.useState<{ price: number; changePct: number | null; session: string; at: number | null } | null>(null);
   const [active, setActive] = React.useState(false);
 
   React.useEffect(() => {
     const check = () => {
       const { min, weekday } = nyMinuteNow();
-      setActive(enabled && weekday && (min < 570 || min >= 960) && min >= 240 && min < 20 * 60);
+      setActive(enabled && weekday && min >= 240 && min < 20 * 60 && (stale || min < 570 || min >= 960));
     };
     check();
     const id = setInterval(check, 60_000);
     return () => clearInterval(id);
-  }, [enabled]);
+  }, [enabled, stale]);
 
   React.useEffect(() => {
     if (!active || !symbol) { setQ(null); return; }
@@ -48,8 +48,8 @@ export function ExtendedHoursQuote({ symbol, enabled }: { symbol: string; enable
     return () => { alive = false; ctl.abort(); clearInterval(id); };
   }, [active, symbol]);
 
-  if (!active || !q || q.session === "regular") return null;
-  const label = q.session === "pre" ? "قبل الافتتاح" : "بعد الإغلاق";
+  if (!active || !q || (q.session === "regular" && !stale)) return null;
+  const label = stale && q.session === "regular" ? "السعر الحالي" : q.session === "pre" ? "قبل الافتتاح" : "بعد الإغلاق";
   const t = q.at ? new Date(q.at).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" }) : "";
   return (
     <span

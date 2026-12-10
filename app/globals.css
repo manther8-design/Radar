@@ -2497,3 +2497,7 @@ a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
 .ext-quote small{color:var(--text-muted);font-size:11px}
 .ext-quote small.up{color:var(--buy)}.ext-quote small.down{color:var(--sell)}
 @media (max-width:900px){.ext-quote small:last-child{display:none}}
+
+/* v4.16: live feed stalled warning */
+.feed-stall{display:inline-flex;align-items:center;margin-inline-start:10px;padding:3px 10px;border-radius:999px;font-size:12px;color:var(--sell);background:var(--sell-bg,rgba(255,92,112,.1));border:1px solid color-mix(in srgb,var(--sell) 40%,transparent);white-space:nowrap;max-width:520px;overflow:hidden;text-overflow:ellipsis}
+.hero-main{flex-wrap:wrap;row-gap:6px}
