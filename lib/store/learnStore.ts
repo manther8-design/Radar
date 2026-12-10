@@ -105,7 +105,12 @@ export const useLearnStore = create<LearnState>()(
           if (n.status !== "OPEN" && (n.source ?? "go") === "go") closed.push(n);
           return n;
         });
-        if (!closed.length) { set({ trades }); return closed; }
+        if (!closed.length) {
+          // Avoid persisting + re-rendering when nothing moved.
+          const prev = get().trades;
+          if (trades.some((x, i) => x !== prev[i] && (x.lastBid !== prev[i].lastBid || x.status !== prev[i].status || x.maxBid !== prev[i].maxBid || (x.path?.length ?? 0) !== (prev[i].path?.length ?? 0) || x.lastMid !== prev[i].lastMid))) set({ trades });
+          return closed;
+        }
         const evs: PaperEvent[] = closed.map((c) => ({ id: `close|${c.id}`, type: c.status === "WIN" ? "win" : c.status === "LOSS" ? "loss" : "time", label: c.label, entry: c.entry, exit: c.exit, pct: returnPct(c), stop: c.stop, target: c.target, at: now }));
         const model = buildModel(trades);
         const j = diffModels(get().model, model, now);
@@ -134,7 +139,8 @@ export const useLearnStore = create<LearnState>()(
           }
           return w;
         });
-        set({ oiWatch });
+        const prevW = get().oiWatch;
+        if (oiWatch.length !== prevW.length || oiWatch.some((w, i) => w !== prevW[i])) set({ oiWatch });
         return confirmed;
       },
       followIds: () => {

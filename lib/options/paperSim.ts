@@ -98,7 +98,8 @@ export function tradingDaysBetween(fromDate: string, toDate: string): number {
   let n = 0;
   const d = new Date(`${fromDate}T12:00:00Z`);
   const end = new Date(`${toDate}T12:00:00Z`).getTime();
-  while (true) {
+  if (!Number.isFinite(d.getTime()) || !Number.isFinite(end)) return 0; // a bad date must never spin forever
+  for (let guard = 0; guard < 4000; guard++) {
     d.setUTCDate(d.getUTCDate() + 1);
     if (d.getTime() > end) break;
     const wd = d.getUTCDay();

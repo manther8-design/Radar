@@ -381,7 +381,9 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               // Raw quotes for followed contracts: the engine only tracks contracts inside the
               // scan filters, so paper trades and OI checks read from this cache instead.
               const qAt = Date.now();
+              const keepSet = new Set(keepIds);
               for (const r of rows) {
+                if (!keepSet.has(r.contract.id)) continue;
                 const bid = r.quote?.bid ?? null, ask = r.quote?.ask ?? null;
                 liveQuotes.set(r.contract.id, { bid, mid: bid !== null && ask !== null && ask > 0 ? (bid + ask) / 2 : null, oi: r.openInterest, volume: r.dayVolume, at: qAt });
               }
@@ -511,11 +513,17 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const startMin = sessionStartMinute(session);
             // Whole-market day type: SPY / QQQ / IWM tape + breadth of the watchlist.
             for (const ix of INDEX_SYMBOLS) if (t - (yahooCtx.get(ix)?.at ?? 0) > MARKET_INTERVAL_MS) await refreshYahoo(ix);
+            // One tape per underlying per cycle. (v4.12 called this per contract — thousands of
+            // rebuilds with time-zone formatting — which froze the page.)
+            const tapeCache = new Map<string, UnderlyingTape | null>();
             const tapeOf = (sym: string): UnderlyingTape | null => {
+              if (tapeCache.has(sym)) return tapeCache.get(sym)!;
               const y = yahooCtx.get(sym);
               const sf = serverFlows[sym];
               const lf = sf && Date.now() - sf.timestamp < 120_000 ? sf : null;
-              return y?.bars ? tapeFromBars(y.bars, lf?.lastPrice ?? null, lf ? lf.imbalance300 : null, t, nyMinutes, sameNyDay, startMin) : null;
+              const tape = y?.bars ? tapeFromBars(y.bars, lf?.lastPrice ?? null, lf ? lf.imbalance300 : null, t, nyMinutes, sameNyDay, startMin) : null;
+              tapeCache.set(sym, tape);
+              return tape;
             };
             const idx = INDEX_SYMBOLS.map((ix) => { const tp = tapeOf(ix); return tp ? readIndex(ix, tp, yahooCtx.get(ix)?.prevClose ?? null) : null; }).filter((x): x is NonNullable<typeof x> => x !== null);
             const watchTapes = s.watchlist.filter((w) => !(INDEX_SYMBOLS as readonly string[]).includes(w)).map(tapeOf).filter((x): x is UnderlyingTape => x !== null);

@@ -118,9 +118,11 @@ function SessionTerminal() {
     void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
     void import("@/lib/store/learnStore").then(async (m) => { await m.useLearnStore.persist.rehydrate(); m.useLearnStore.getState().rebuildModel(); });
     // The options radar runs in its own tab: follow its paper trades / board via storage events.
+    const pending = new Map<string, ReturnType<typeof setTimeout>>();
+    const later = (key: string, fn: () => void) => { if (pending.has(key)) return; pending.set(key, setTimeout(() => { pending.delete(key); fn(); }, 3_000)); };
     const onStorage = (e: StorageEvent) => {
-      if (e.key === "oft-learn-v1") void import("@/lib/store/learnStore").then((m) => m.useLearnStore.persist.rehydrate());
-      if (e.key === "oft-top10-v1") void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate());
+      if (e.key === "oft-learn-v1") later(e.key, () => void import("@/lib/store/learnStore").then((m) => m.useLearnStore.persist.rehydrate()));
+      if (e.key === "oft-top10-v1") later(e.key, () => void import("@/lib/store/topBoardStore").then((m) => m.useTopBoardStore.persist.rehydrate()));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
