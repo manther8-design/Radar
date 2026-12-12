@@ -561,15 +561,20 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
             const views = analyzeAll(snap.rows, { market: get().market, footprints: snap.footprints }).map((v0) => {
               // Next-day OI evidence + what paper trades taught us (bounded ±10).
               let v = v0;
+              const adjust = { base: v0.conviction, oi: 0, learned: 0, gamma: 0, regime: 0 };
               const oi = ls.oiVerdictFor(v.contractId);
-              if (oi) v = { ...v, oiVerdict: oi.verdict, conviction: Math.max(0, Math.min(100, v.conviction + (oi.verdict === "OPENED" ? 6 : oi.verdict === "CLOSED" ? -4 : 0))) };
+              if (oi) { adjust.oi = oi.verdict === "OPENED" ? 6 : oi.verdict === "CLOSED" ? -4 : 0; v = { ...v, oiVerdict: oi.verdict, conviction: Math.max(0, Math.min(100, v.conviction + adjust.oi)) }; }
               const gx = get().gex[v.underlying];
               const learned = learnedAdjustment(ls.model, { hour: hourKey, underlying: v.underlying, dayType: dayType.kind, session, right: v.right, dteBucket: dteBucket(v.dte), premiumBucket: premiumBucket(v.mid ?? 0), oiConfirmed: oi?.verdict === "OPENED", passed: v.checks.filter((c) => c.status === "pass").map((c) => c.key), gamma: gammaZone(gx, pxOf(v.underlying)) });
+              adjust.learned = learned.adjust;
               if (learned.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + learned.adjust)), learned };
               // Dealer gamma: amplified vs dampened moves, and ideas pressing into a wall.
               const ga = gexAdjust(gx, v.right, pxOf(v.underlying));
+              adjust.gamma = ga.adjust;
               if (ga.adjust) v = { ...v, conviction: Math.max(0, Math.min(100, v.conviction + ga.adjust)), risks: ga.adjust < 0 && ga.note ? [ga.note, ...v.risks] : v.risks };
               const adj = regimeAdjust(dayType.kind, v.right);
+              adjust.regime = adj;
+              v = { ...v, adjust };
               if (!adj) return v;
               const conviction = Math.max(0, Math.min(100, v.conviction + adj));
               const verdict = adj < 0 ? (conviction < 35 ? "AVOID" : v.verdict === "READY" ? "WATCH" : v.verdict) : v.verdict;
@@ -590,7 +595,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               if (!ask || ask <= 0) continue;
               const xp = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
               ls.openTrade({ contractId: e.id, label: e.label, ask, stop: Math.round(ask * (1 - xp.stopFrac) * 100) / 100, target: Math.round(ask * xp.targetMult * 100) / 100, expiration: e.expiration, now: t, date: nyTradingDate(t), source: "board", maxHoldMin: xp.maxHoldMin,
-                features: { ...featuresOf(e), conviction: e.conviction, okCount: 0, buyShareEstimated: e.buyShareEstimated } });
+                features: { ...featuresOf(e), conviction: e.conviction, okCount: 0, buyShareEstimated: e.buyShareEstimated, adj: e.adjust ?? null } });
             }
             // Entry signals for the board's ideas (when to enter / at what price).
             const mkt = get().market;
@@ -636,6 +641,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 dteBucket: dteBucket(e.dte), premiumBucket: premiumBucket(ask), passed: e.checks.filter((c) => c.status === "pass").map((c) => c.key),
                 buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
                 gamma: gammaZone(get().gex[e.underlying], pxOf(e.underlying)),
+                adj: e.adjust ?? null,
               };
               const xpo = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
               const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features, maxHoldMin: xpo.maxHoldMin });

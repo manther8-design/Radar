@@ -24,6 +24,10 @@ export function buildExport(x: {
       boardShadowTrades: x.trades.filter((t) => t.source === "board").length,
       closedGo: x.trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN").length,
       modelReady: x.model.ready, baseWinRate: x.model.baseWinRate,
+      callPutBalance: {
+        go: { calls: x.trades.filter((t) => (t.source ?? "go") === "go" && t.features?.right === "call").length, puts: x.trades.filter((t) => (t.source ?? "go") === "go" && t.features?.right === "put").length },
+        board: { calls: x.trades.filter((t) => t.source === "board" && t.features?.right === "call").length, puts: x.trades.filter((t) => t.source === "board" && t.features?.right === "put").length },
+      },
     },
     model: { ready: x.model.ready, total: x.model.total, baseWinRate: x.model.baseWinRate, calibration: x.model.calibration, checkWeights: x.model.checkWeights, blocks: x.model.blocks, lifts: x.model.lifts },
     exitParams: x.exitParams,

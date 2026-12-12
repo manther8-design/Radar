@@ -28,6 +28,8 @@ export interface AnalystPlan {
   breakeven: number; requiredMovePct: number; expectedMovePct: number | null; moveRatio: number | null;
 }
 
+export interface ConvictionAdjust { base: number; oi: number; learned: number; gamma: number; regime: number }
+
 export interface AnalystView {
   contractId: string;
   underlying: string;
@@ -55,6 +57,8 @@ export interface AnalystView {
   learned?: { adjust: number; reasons: string[] } | null;
   /** Next-day OI verdict for this contract (from yesterday's flow), if known. */
   oiVerdict?: string | null;
+  /** Conviction before adjustments and each adjustment applied (for bias audits). */
+  adjust?: ConvictionAdjust | null;
   delta: number | null;
   iv: number | null;
   /** Buy share of the last 15 min volume, 0..1 (null = unknown). */

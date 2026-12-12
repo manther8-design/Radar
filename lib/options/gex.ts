@@ -136,11 +136,10 @@ export const WALL_NEAR = 0.006;
 export function gexAdjust(g: GexLevels | null | undefined, right: "call" | "put", price: number | null | undefined): { adjust: number; note: string | null } {
   if (!g || !price || !(price > 0)) return { adjust: 0, note: null };
   const zone = gammaZone(g, price);
-  if (zone === "neg") {
-    return right === "put"
-      ? { adjust: 6, note: `جاما سلبية (تحت الزيرو جاما ${g.flip ?? ""}) — الهبوط يتضخم` }
-      : { adjust: -4, note: `جاما سلبية (تحت الزيرو جاما ${g.flip ?? ""}) — الصعود يحتاج قوة أكبر` };
-  }
+  // Negative gamma amplifies moves in BOTH directions. The old fixed "puts +6 / calls −4"
+  // tilted the hunter to puts (32 of 33 paper trades); direction is now left to the tape,
+  // the day type and what the learner measures for "right × gamma".
+  if (zone === "neg") return { adjust: 0, note: null };
   if (zone === "pos") {
     if (right === "call" && g.callWall !== null && g.callWall > price && (g.callWall - price) / price <= WALL_NEAR)
       return { adjust: -8, note: `ملاصق لجدار الكول ${g.callWall} في جاما إيجابية — مساحة الصعود محدودة` };

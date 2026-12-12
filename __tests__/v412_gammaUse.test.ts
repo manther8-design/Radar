@@ -10,9 +10,9 @@ describe("v4.12 zero gamma in decisions", () => {
     expect(gammaZone(g({ flip: null, regime: "NEGATIVE" }), 133)).toBe("neg");
     expect(gammaZone(null, 133)).toBe("na");
   });
-  it("negative gamma favours puts, penalises calls", () => {
-    expect(gexAdjust(g(), "put", 130).adjust).toBe(6);
-    expect(gexAdjust(g(), "call", 130).adjust).toBe(-4);
+  it("negative gamma is direction-neutral (v4.19: no built-in put tilt)", () => {
+    expect(gexAdjust(g(), "put", 130).adjust).toBe(0);
+    expect(gexAdjust(g(), "call", 130).adjust).toBe(0);
   });
   it("positive gamma penalises an idea pressing into its wall", () => {
     expect(gexAdjust(g(), "call", 139.5).adjust).toBe(-8);

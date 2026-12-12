@@ -24,6 +24,8 @@ export interface PaperFeatures {
   oiConfirmed: boolean;
   /** Price vs zero gamma at entry: "neg" below, "pos" above, "na" unknown (v4.12). */
   gamma?: "neg" | "pos" | "na";
+  /** Conviction before adjustments + each adjustment (oi / learned / gamma / regime), v4.19. */
+  adj?: { base: number; oi: number; learned: number; gamma: number; regime: number } | null;
 }
 
 export interface PaperTrade {
