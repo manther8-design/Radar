@@ -31,8 +31,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ key: string
   const key = await keyOf(ctx.params);
   if (!key) return NextResponse.json({ error: "Unknown key" }, { status: 400 });
   try {
-    const text = await fs.readFile(path.join(dataDir(), `${key}.json`), "utf8");
-    return new NextResponse(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+    const file = path.join(dataDir(), `${key}.json`);
+    const [text, st] = await Promise.all([fs.readFile(file, "utf8"), fs.stat(file)]);
+    return new NextResponse(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Updated-At": String(Math.round(st.mtimeMs)) } });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -50,9 +51,16 @@ async function write(req: NextRequest, ctx: { params: Promise<{ key: string }> }
   const dir = dataDir();
   await fs.mkdir(path.join(dir, "backups"), { recursive: true });
   const file = path.join(dir, `${key}.json`);
-  const tmp = `${file}.${process.pid}.tmp`;
+  // Unique temp name: two tabs may save at the same moment.
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   await fs.writeFile(tmp, text, "utf8");
-  await fs.rename(tmp, file);
+  try {
+    await fs.rename(tmp, file);
+  } catch {
+    // Windows can refuse the replace while another program (antivirus, sync tool) holds the file.
+    await fs.writeFile(file, text, "utf8");
+    await fs.unlink(tmp).catch(() => undefined);
+  }
   // One backup per day; prune old ones.
   const day = new Date().toISOString().slice(0, 10);
   const backup = path.join(dir, "backups", `${key}-${day}.json`);

@@ -1,3 +1,4 @@
+import { US_MARKET_HOLIDAYS } from "./session";
 /**
  * Paper simulation of every GO signal — the honest scorekeeper.
  * Fill at the ASK when the signal fires, exit at the BID (what you'd really
@@ -105,7 +106,7 @@ export function tradingDaysBetween(fromDate: string, toDate: string): number {
     d.setUTCDate(d.getUTCDate() + 1);
     if (d.getTime() > end) break;
     const wd = d.getUTCDay();
-    if (wd !== 0 && wd !== 6) n++;
+    if (wd !== 0 && wd !== 6 && !US_MARKET_HOLIDAYS.has(d.toISOString().slice(0, 10))) n++;
   }
   return n;
 }
@@ -161,13 +162,16 @@ export function updatePaperTrade(t: PaperTrade, bid: number | null, now: number,
     if (bid >= t.target) return { ...next, status: "WIN", exit: t.target, exitAt: now };
     if (bid <= t.stop) return { ...next, status: "LOSS", exit: bid, exitAt: now };
   }
-  if (t.maxHoldMin && now - t.entryAt >= t.maxHoldMin * 60_000) {
-    return { ...next, status: "TIME", exit: next.lastBid ?? 0, exitAt: now };
-  }
   const held = tradingDaysBetween(t.entryDate, today);
   const expiresToday = t.expiration <= today;
+  // v4.20: no trustworthy bid seen yet (e.g. pre-market entry, illiquid contract). A time exit at
+  // "0" would record a false −100% loss; keep waiting for a real quote unless the contract expires.
+  const noQuoteYet = next.lastBid === null && !expiresToday;
+  if (t.maxHoldMin && now - t.entryAt >= t.maxHoldMin * 60_000 && !noQuoteYet) {
+    return { ...next, status: "TIME", exit: next.lastBid ?? 0, exitAt: now };
+  }
   const lastDay = held >= MAX_HOLD_TRADING_DAYS - 1 || expiresToday || tradingDaysBetween(today, t.expiration) <= 1;
-  if (lastDay && nyMinute >= 15 * 60 + 50) {
+  if (lastDay && nyMinute >= 15 * 60 + 50 && !noQuoteYet) {
     const exit = next.lastBid ?? 0;
     return { ...next, status: "TIME", exit, exitAt: now };
   }

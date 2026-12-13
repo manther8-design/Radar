@@ -7,12 +7,37 @@
  */
 export type OptionsSession = "CLOSED" | "PRE" | "GAP" | "RTH" | "POST";
 
-export function optionsSession(nyMinute: number, weekday = true): OptionsSession {
+/**
+ * NYSE / Cboe full-day closures (observed dates) and 13:00 ET early closes. Keep extending yearly
+ * (source: NYSE holiday calendar). A closed day is not a trading day: no session, no time exits,
+ * and it does not count toward a paper trade's "held N trading days".
+ */
+export const US_MARKET_HOLIDAYS = new Set<string>([
+  "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18",
+  "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+]);
+export const US_EARLY_CLOSES = new Map<string, number>([
+  ["2026-12-24", 13 * 60],
+  ["2027-11-26", 13 * 60],
+]);
+
+/** NY calendar date (YYYY-MM-DD) of a timestamp. */
+export function nyDateOf(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+/** Regular-session close (NY minute) on a date: 16:00, or 13:00 on early-close days. */
+export function closeMinuteOn(nyDate: string): number {
+  return US_EARLY_CLOSES.get(nyDate) ?? 16 * 60;
+}
+
+export function optionsSession(nyMinute: number, weekday = true, closeMinute = 16 * 60): OptionsSession {
   if (!weekday) return "CLOSED";
   if (nyMinute >= 7 * 60 + 30 && nyMinute < 9 * 60 + 25) return "PRE";
   if (nyMinute >= 9 * 60 + 25 && nyMinute < 9 * 60 + 30) return "GAP";
-  if (nyMinute >= 9 * 60 + 30 && nyMinute < 16 * 60) return "RTH";
-  if (nyMinute >= 16 * 60 && nyMinute < 16 * 60 + 15) return "POST";
+  if (nyMinute >= 9 * 60 + 30 && nyMinute < closeMinute) return "RTH";
+  if (nyMinute >= closeMinute && nyMinute < closeMinute + 15) return "POST";
   return "CLOSED";
 }
 
@@ -28,4 +53,9 @@ export function sessionStartMinute(s: OptionsSession): number {
 export function isWeekdayNy(ms: number): boolean {
   const d = new Date(ms).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short" });
   return d !== "Sat" && d !== "Sun";
+}
+
+/** Weekday and not a market holiday (v4.20). */
+export function isTradingDayNy(ms: number): boolean {
+  return isWeekdayNy(ms) && !US_MARKET_HOLIDAYS.has(nyDateOf(ms));
 }

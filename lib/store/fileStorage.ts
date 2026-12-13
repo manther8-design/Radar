@@ -9,6 +9,11 @@ import type { StateStorage } from "zustand/middleware";
 import { safeLocalStorage } from "@/lib/store/safeStorage";
 
 const DEBOUNCE_MS = 2_000;
+/** With continuous updates the debounce never settles; flush at least this often. */
+const MAX_WAIT_MS = 10_000;
+const firstPending = new Map<string, number>();
+/** Browser-side write time of each key (to tell which copy — file or browser — is newer). */
+const stampKey = (name: string) => `${name}::t`;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const latest = new Map<string, string>();
 /** Last file write result per key, for the UI. */
@@ -42,26 +47,43 @@ function hookUnload() {
 export const fileBackedStorage: StateStorage = {
   getItem: async (name) => {
     if (typeof window === "undefined") return null;
+    const local = safeLocalStorage.getItem(name) as string | null;
+    const localAt = Number(safeLocalStorage.getItem(stampKey(name))) || 0;
+    let status = 0;
     try {
       const r = await fetch(`/api/storage/${encodeURIComponent(name)}`, { cache: "no-store" });
+      status = r.status;
       if (r.ok) {
         const text = await r.text();
+        const fileAt = Number(r.headers.get("X-Updated-At")) || 0;
+        // v4.20: another tab may have changed the browser copy while its file write was still
+        // waiting (debounce). The newer copy wins; a newer browser copy is re-sent to the file.
+        if (local && local !== text && localAt > fileAt + 1_000) {
+          latest.set(name, local); void push(name);
+          return local;
+        }
         safeLocalStorage.setItem(name, text); // keep the fast copy in step
+        if (fileAt) safeLocalStorage.setItem(stampKey(name), String(fileAt));
         return text;
       }
     } catch { /* server unreachable: fall back to the browser copy */ }
-    const local = safeLocalStorage.getItem(name) as string | null;
-    // First run after the update: seed the file from the browser copy.
-    if (local) { latest.set(name, local); void push(name); }
+    // Only when the file truly does not exist yet (404): seed it from the browser copy.
+    // Any other failure (rate limit, server error) must not overwrite a good file with an old copy.
+    if (local && status === 404) { latest.set(name, local); void push(name); }
     return local;
   },
   setItem: (name, value) => {
     safeLocalStorage.setItem(name, value);
+    safeLocalStorage.setItem(stampKey(name), String(Date.now()));
     if (typeof window === "undefined") return;
     hookUnload();
     latest.set(name, value);
+    const now = Date.now();
+    if (!firstPending.has(name)) firstPending.set(name, now);
     if (timers.has(name)) clearTimeout(timers.get(name)!);
-    timers.set(name, setTimeout(() => { timers.delete(name); void push(name); }, DEBOUNCE_MS));
+    const waited = now - (firstPending.get(name) ?? now);
+    const delay = waited >= MAX_WAIT_MS ? 0 : Math.min(DEBOUNCE_MS, MAX_WAIT_MS - waited);
+    timers.set(name, setTimeout(() => { timers.delete(name); firstPending.delete(name); void push(name); }, delay));
   },
   removeItem: (name) => {
     safeLocalStorage.removeItem(name);

@@ -29,7 +29,7 @@ import { analyzeAll } from "@/lib/options/analyst";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 import { evaluateEntry, tapeFromBars, type EntrySignal, type UnderlyingTape } from "@/lib/options/entrySignal";
 import { computeDayType, readIndex, regimeAdjust, INDEX_SYMBOLS, type DayType } from "@/lib/options/marketRegime";
-import { optionsSession, sessionStartMinute, isWeekdayNy, type OptionsSession } from "@/lib/options/session";
+import { optionsSession, sessionStartMinute, isTradingDayNy, closeMinuteOn, nyDateOf, type OptionsSession } from "@/lib/options/session";
 import { useLearnStore } from "@/lib/store/learnStore";
 import { learnedAdjustment, learnedBlock, type CandidateFeatures } from "@/lib/options/learning";
 import { exitParamsFor } from "@/lib/options/tuning";
@@ -325,12 +325,46 @@ async function earningsAtFor(sym: string, today: string): Promise<number | null>
   } catch { return null; }
 }
 
+/**
+ * One scanner per browser (v4.20). Two /options tabs running at once would open every paper trade
+ * twice, send every Telegram alert twice and overwrite each other's saved trades. The running tab
+ * keeps a heartbeat in localStorage; another tab refuses to start while it is fresh.
+ */
+const RUNNER_KEY = "sof-hunter-runner";
+const RUNNER_STALE_MS = 45_000;
+const TAB_ID = Math.random().toString(36).slice(2, 10);
+function otherRunner(now = Date.now()): boolean {
+  try {
+    const raw = localStorage.getItem(RUNNER_KEY);
+    if (!raw) return false;
+    const r = JSON.parse(raw) as { id?: string; at?: number };
+    return !!r.id && r.id !== TAB_ID && now - (r.at ?? 0) < RUNNER_STALE_MS;
+  } catch { return false; }
+}
+function beatRunner(): void {
+  try { localStorage.setItem(RUNNER_KEY, JSON.stringify({ id: TAB_ID, at: Date.now() })); } catch { /* storage unavailable */ }
+}
+function releaseRunner(): void {
+  try {
+    const raw = localStorage.getItem(RUNNER_KEY);
+    if (raw && (JSON.parse(raw) as { id?: string }).id === TAB_ID) localStorage.removeItem(RUNNER_KEY);
+  } catch { /* ignore */ }
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", releaseRunner);
+
 export const useOptionsHunterStore = create<OptionsHunterState>()(
   persist(
     (set, get) => {
       const cycle = async () => {
         const s = get();
         if (!s.running) return;
+        if (otherRunner()) {
+          if (timer) clearTimeout(timer);
+          timer = null;
+          set({ running: false, feedState: "idle", feedMessage: "الماسح يعمل في تبويب آخر — أُوقف هنا لتجنّب تكرار الصفقات والتنبيهات" });
+          return;
+        }
+        beatRunner();
         if (cycleBusy) { schedule(500); return; }
         cycleBusy = true;
         const gen = watchGen;
@@ -475,11 +509,13 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
           }
           // Top board: real (non-TEST) data only, during the options sessions:
           // pre-market GTH 07:30–09:25 (select names) and regular 09:30–16:00 NY.
-          const session: OptionsSession = optionsSession(nyMin, isWeekdayNy(t));
+          const tradingDay = isTradingDayNy(t);
+          const closeMin = closeMinuteOn(nyDateOf(t));
+          const session: OptionsSession = optionsSession(nyMin, tradingDay, closeMin);
           set({ session });
           // GEX: every 10 min in session, every 30 min otherwise (OI is daily; planning before the open).
           if (!isTest && !gexBusy && t - lastGexAt > (session === "PRE" || session === "RTH" ? 10 : 30) * 60_000) void get().refreshGexNow();
-          if (isWeekdayNy(t) && nyMin >= 4 * 60 && nyMin < 9 * 60 + 30 && t - lastPremarketAt > 5 * 60_000) void get().scanPremarket();
+          if (tradingDay && nyMin >= 4 * 60 && nyMin < 9 * 60 + 30 && t - lastPremarketAt > 5 * 60_000) void get().scanPremarket();
           // Paper trades & next-day OI checks follow live chain data (real data only).
           if (!isTest) {
             const ls = useLearnStore.getState();
@@ -497,7 +533,8 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               oiData[r.contract.id] = { oi: r.metrics.openInterest ?? oiData[r.contract.id]?.oi ?? null, volume: r.metrics.dayVolume ?? oiData[r.contract.id]?.volume ?? null };
             }
             if (session === "PRE" || session === "RTH" || session === "POST") {
-              const closed = ls.updateTrades(bids, t, today, nyMin);
+              // Early-close days (13:00): shift the clock so the 15:50 time exit fires 10 min before that close.
+              const closed = ls.updateTrades(bids, t, today, nyMin + (16 * 60 - closeMin));
               for (const c of closed.slice(0, 3)) {
                 const r = c.exit !== null && c.entry > 0 ? (c.exit / c.entry - 1) * 100 : 0;
                 const title = `${c.status === "WIN" ? "🎯 هدف" : c.status === "LOSS" ? "🛑 وقف" : "⏱ خروج بالوقت"} (محاكاة) · ${c.label}`;
@@ -548,7 +585,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
               if (prev && prev.side !== side && Math.abs(prev.flip - g.flip) / g.flip < 0.02) {
                 const title = `⚡ ${g.underlying} ${side === "below" ? "كسر الزيرو جاما للأسفل" : "تجاوز الزيرو جاما للأعلى"} (${g.flip})`;
                 const body = side === "below"
-                  ? `السعر ${px.toFixed(2)} تحت الانقلاب: جاما سلبية — الحركات تتضخم، الأفضلية للبوت والزخم.`
+                  ? `السعر ${px.toFixed(2)} تحت الانقلاب: جاما سلبية — الحركات تتضخم في الاتجاهين، تابع الزخم ولا تفترض الهبوط.`
                   : `السعر ${px.toFixed(2)} فوق الانقلاب: جاما إيجابية — الحركات تُكبح، توقّع ارتداداً ونطاقاً.`;
                 if (get().soundOn) playChime(side === "below" ? "warn" : "buy");
                 notify(title, body, `gamma-${g.underlying}-${side}`, !get().soundOn);
@@ -711,6 +748,11 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
         },
         start: () => {
           if (get().running) return;
+          if (otherRunner()) {
+            set({ feedMessage: "الماسح يعمل في تبويب آخر. أوقفه هناك أو أغلق ذلك التبويب ثم حاول خلال دقيقة." });
+            return;
+          }
+          beatRunner();
           void get().checkTelegram();
           lastChainAt = 0; lastMarketAt = 0;
           set({ running: true, feedState: "starting", feedMessage: null });
@@ -719,6 +761,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
         stop: () => {
           if (timer) clearTimeout(timer);
           timer = null;
+          releaseRunner();
           set({ running: false, feedState: "idle" });
         },
         refreshGexNow: async () => {
