@@ -86,6 +86,8 @@ interface OptionsHunterState {
   gex: Record<string, GexLevels>;
   /** Pre-market scanner result (04:00–09:30 ET). */
   premarket: { picks: PremarketPick[]; at: number; date: string } | null;
+  /** Today's strongest pre-market movers scanned in addition to the watchlist (v4.21). */
+  scanExtras: string[];
   scanPremarket: () => Promise<void>;
   /** Recompute GEX levels for SPY, QQQ, the watchlist head and the board's stocks. */
   refreshGexNow: () => Promise<void>;
@@ -352,6 +354,21 @@ function releaseRunner(): void {
 }
 if (typeof window !== "undefined") window.addEventListener("pagehide", releaseRunner);
 
+/**
+ * v4.21: the pre-market scan ranks ~30 names, but only the watchlist was hunted, so a strong
+ * mover (e.g. AVGO gapping up) never got its contracts scanned. Today's top movers are now
+ * added to the chain scan for the day — not to the saved watchlist.
+ */
+export const PREMARKET_EXTRA_MAX = 3;
+export const PREMARKET_EXTRA_MIN_SCORE = 35;
+export function premarketExtras(watchlist: string[], pm: { picks: PremarketPick[]; date: string } | null, today: string): string[] {
+  if (!pm || pm.date !== today) return [];
+  return pm.picks
+    .filter((p) => p.score >= PREMARKET_EXTRA_MIN_SCORE && p.direction !== "FLAT" && !watchlist.includes(p.symbol))
+    .slice(0, PREMARKET_EXTRA_MAX)
+    .map((p) => p.symbol);
+}
+
 export const useOptionsHunterStore = create<OptionsHunterState>()(
   persist(
     (set, get) => {
@@ -373,18 +390,21 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       const cycleInner = async (s: OptionsHunterState, gen: number) => {
         const eng = getEngine(s);
         const now = Date.now();
+        const extras = premarketExtras(s.watchlist, s.premarket, nyTradingDate(now));
+        const scanList = [...s.watchlist, ...extras];
+        if (extras.join() !== get().scanExtras.join()) set({ scanExtras: extras });
         try {
           // 1) Chain snapshots (all watchlist underlyings).
           // Free plans allow ~200 requests/min: scale the chain cadence with the watchlist size.
-          const chainEvery = Math.max(CHAIN_INTERVAL_MS, s.watchlist.length * (get().testMode ? 5_000 : 2_000));
+          const chainEvery = Math.max(CHAIN_INTERVAL_MS, scanList.length * (get().testMode ? 5_000 : 2_000));
           if (now - lastChainAt >= chainEvery) {
             lastChainAt = now;
             let anyLive = false, anyDelayed = false, noData = false, providerDown = false, errorMsg: string | null = null;
-            await refreshServerFlows(s.watchlist);
+            await refreshServerFlows(scanList);
             await refreshMarketContext();
             set({ underlyingFlows: { ...serverFlows } });
             let hasTrades = false, hasQuotes = false, hasGreeks = false, latency: number | null = null, testMode = false, provider: string | null = null;
-            for (const u of s.watchlist) {
+            for (const u of scanList) {
               if (gen !== watchGen) { schedule(100); return; } // watchlist changed mid-cycle: restart with the new list
               const q = new URLSearchParams({ dteMin: String(s.dteMin), dteMax: String(s.dteMax), pmin: String(s.premiumMin), pmax: String(s.premiumMax) });
               // Followed contracts keep updating even after their price leaves the scan range:
@@ -721,7 +741,7 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
       };
       return {
         running: false, feedState: "idle", feedMessage: null, testMode: false, provider: null, tradeLevelAvailable: null,
-        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null, session: "CLOSED", gex: {}, premarket: null, gexStatus: null,
+        watchlist: ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "AMD"], mode: "balanced", dayType: null, session: "CLOSED", gex: {}, premarket: null, gexStatus: null, scanExtras: [],
         premiumMin: 0.1, premiumMax: 0.3, dteMin: 3, dteMax: 45, sortKey: "early", filters: DEFAULT_FILTERS,
         snapshot: null, alerts: [], market: null, underlyingFlows: {}, outcomes: null, lastCycleAt: null, soundOn: false,
         telegram: { configured: false, tokenSet: false, lastError: null, sent: 0 },

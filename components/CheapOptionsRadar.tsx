@@ -154,6 +154,9 @@ export default function CheapOptionsRadar({ overlay = false, page = false, onClo
       <details className="cor-settings" open={!focus || undefined} key={focus ? "f" : "a"}>
         <summary>⚙ قائمة الأسهم وإعدادات الماسح <small className="num">{st.watchlist.length} سهم · ${st.premiumMin}–${st.premiumMax} · DTE {st.dteMin}–{st.dteMax}</small></summary>
         <HunterWatchlistEditor />
+        {st.scanExtras.length > 0 && (
+          <p className="cor-extras" dir="rtl">⚡ مضاف اليوم تلقائياً من فحص ما قبل الافتتاح (أقوى المتحركين): <b className="num">{st.scanExtras.join(" · ")}</b> — لا يُحفظ في قائمتك.</p>
+        )}
         <div className="cor-config">
           <label>الوضع<select value={st.mode} onChange={(e) => st.setMode(e.target.value as SensitivityMode)}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
           <label>نطاق السعر<select value={st.premiumMin === 0.1 && st.premiumMax === 0.3 ? "default" : PRICE_BUCKETS.find((b) => b.min === st.premiumMin)?.id ?? "default"} onChange={(e) => { const b = PRICE_BUCKETS.find((x) => x.id === e.target.value); st.setRange(b ? { premiumMin: b.min, premiumMax: Number.isFinite(b.max) ? b.max : 50 } : { premiumMin: 0.1, premiumMax: 0.3 }); }}>
