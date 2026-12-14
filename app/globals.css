@@ -2504,3 +2504,4 @@ a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
 
 /* v4.21: today's auto-added pre-market movers */
 .cor-extras { margin: 6px 0 2px; font-size: 12px; color: var(--cor-gold, #d4af37); }
+.cor-subrow td { opacity: .78; font-size: 12px; }

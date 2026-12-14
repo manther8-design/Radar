@@ -184,6 +184,22 @@ export interface BucketStat { key: string; n: number; wins: number; winRate: num
 export interface PaperStats {
   closed: number; open: number; wins: number; winRate: number; avgReturn: number; profitFactor: number | null; expectancy: number;
   byHour: BucketStat[]; bySymbol: BucketStat[]; byConviction: BucketStat[]; byDayType: BucketStat[]; bySession: BucketStat[]; byRight: BucketStat[];
+  /** v4.23: trades grouped into independent bets (same underlying + direction + entry day = one bet). */
+  bets: BetStats;
+}
+
+export interface BetStats { n: number; wins: number; winRate: number; avgReturn: number }
+
+/** One bet = same underlying, same direction (call/put), same entry day. */
+export const betKey = (t: PaperTrade) => `${t.features?.underlying ?? "?"}|${t.features?.right ?? "?"}|${t.entryDate}`;
+
+/** Win rate and average return counted per independent bet (each bet = average of its trades). */
+export function betStats(closed: PaperTrade[]): BetStats {
+  const m = new Map<string, number[]>();
+  for (const t of closed) { const k = betKey(t); m.set(k, [...(m.get(k) ?? []), returnPct(t) ?? 0]); }
+  const rets = [...m.values()].map((r) => r.reduce((a, b) => a + b, 0) / r.length);
+  const wins = rets.filter((r) => r > 0).length;
+  return { n: rets.length, wins, winRate: rets.length ? wins / rets.length : 0, avgReturn: rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : 0 };
 }
 
 const win = (t: PaperTrade) => (returnPct(t) ?? 0) > 0;
@@ -218,6 +234,7 @@ export function paperStats(all: PaperTrade[]): PaperStats {
     byDayType: bucket(closed, (t) => t.features.dayType),
     bySession: bucket(closed, (t) => t.features.session),
     byRight: bucket(closed, (t) => t.features.right),
+    bets: betStats(closed),
   };
 }
 

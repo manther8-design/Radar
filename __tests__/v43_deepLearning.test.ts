@@ -55,7 +55,7 @@ describe("exit tuning", () => {
 
 describe("deeper model", () => {
   const mk = (i: number, f: Partial<PaperFeatures>, win: boolean): PaperTrade => ({
-    ...openPaperTrade({ contractId: `c${i}`, label: "x", ask: 1, stop: 0.5, target: 2, expiration: "2026-12-31", now: NOW - 86_400_000, date: "d", features: F(f) }),
+    ...openPaperTrade({ contractId: `c${i}`, label: "x", ask: 1, stop: 0.5, target: 2, expiration: "2026-12-31", now: NOW - 86_400_000, date: `d${i}`, features: F(f) }), // distinct days = independent bets (v4.23)
     status: win ? "WIN" : "LOSS", exit: win ? 2 : 0.5, exitAt: NOW - 3_600_000,
   });
   const trades = [

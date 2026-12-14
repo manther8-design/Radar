@@ -84,10 +84,12 @@ export function PaperPerformance() {
         <div><small>مفتوحة الآن</small><b>{st.open}</b></div>
         <div><small>نسبة النجاح</small><b className={st.winRate >= 0.5 ? "co-call" : "co-put"}>{st.closed ? Math.round(st.winRate * 100) + "%" : "—"}</b></div>
         <div><small>متوسط العائد للصفقة</small><b className={st.avgReturn >= 0 ? "co-call" : "co-put"}>{st.closed ? pct(st.avgReturn, 1) : "—"}</b></div>
+        <div title="الصفقات على نفس السهم ونفس الاتجاه في نفس اليوم تُحسب رهاناً واحداً — هذا هو الرقم الصادق"><small>رهانات مستقلة · نجاح</small><b className={st.bets.winRate >= 0.5 ? "co-call" : "co-put"}>{st.bets.n ? `${st.bets.n} · ${Math.round(st.bets.winRate * 100)}%` : "—"}</b></div>
         <div><small>معامل الربح</small><b>{st.profitFactor !== null ? st.profitFactor.toFixed(2) : "—"}</b></div>
         <div><small>تأكيد OI (فتح مراكز)</small><b>{oiShare !== null ? Math.round(oiShare * 100) + "%" : "—"}</b></div>
       </div>
-      {st.closed > 0 && st.closed < 30 ? <div className="t10-note">⚠ العينة صغيرة ({st.closed} صفقة مغلقة) — نسبة نجاح {Math.round(st.winRate * 100)}% الآن قد تكون حظاً. الأرقام تصبح ذات معنى بعد 30 صفقة على الأقل، ويُفضّل 100.</div> : null}
+      {st.closed > 0 && st.bets.n < 30 ? <div className="t10-note">⚠ العينة صغيرة ({st.closed} صفقة = {st.bets.n} رهاناً مستقلاً فقط) — نسبة نجاح {Math.round(st.bets.winRate * 100)}% الآن قد تكون حظاً. الأرقام تصبح ذات معنى بعد 30 رهاناً مستقلاً على الأقل، ويُفضّل 100.</div> : null}
+      {st.closed >= 5 && st.bets.n <= st.closed / 2 ? <div className="t10-note">ℹ أغلب الصفقات مكررة على نفس الرهان (نفس السهم والاتجاه واليوم). نسبة نجاح الصفقات {Math.round(st.winRate * 100)}% تبالغ — اعتمد نسبة الرهانات المستقلة {Math.round(st.bets.winRate * 100)}%.</div> : null}
       <div className="pp-export">
         <button type="button" className="cor-btn" onClick={() => doExport("json")} disabled={!trades.length}>⬇️ تصدير للمراجعة (JSON)</button>
         <button type="button" className="cor-btn" onClick={() => doExport("csv")} disabled={!trades.length}>⬇️ الصفقات (Excel/CSV)</button>

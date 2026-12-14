@@ -31,6 +31,12 @@ function diffModels(a: LearnedModel, b: LearnedModel, now: number): JournalEntry
 }
 
 const MAX_TRADES = 1000;
+/**
+ * v4.23: at most this many OPEN trades on the same underlying + direction (per source).
+ * Ten SPY puts opened in the same hour are one bet on "SPY falls", not ten — they would
+ * multiply the risk and make one market move look like ten wins (or ten losses).
+ */
+export const MAX_OPEN_PER_BET = 2;
 const MAX_WATCH = 800;
 const WATCH_TTL_DAYS = 10;
 
@@ -90,6 +96,9 @@ export const useLearnStore = create<LearnState>()(
         const src = x.source ?? "go";
         const open = get().trades.some((t) => t.contractId === x.contractId && t.status === "OPEN" && (t.source ?? "go") === src);
         if (open) return null;
+        const sameBet = get().trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === src
+          && t.features?.underlying === x.features.underlying && t.features?.right === x.features.right).length;
+        if (sameBet >= MAX_OPEN_PER_BET) return null;
         const tr = openPaperTrade(x);
         // Keep price paths only for the most recent 300 trades (storage budget).
         const trades = [tr, ...get().trades].slice(0, MAX_TRADES).map((t, i) => (i >= 300 && t.path ? { ...t, path: undefined } : t));

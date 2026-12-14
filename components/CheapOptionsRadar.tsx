@@ -13,7 +13,7 @@ import { buildOptionsSetup, integrateOpportunity } from "@/lib/options/integrate
 import { whaleLabel, explosionLabel } from "@/lib/options/scoring";
 import { contractLabel } from "@/lib/options/occ";
 import { unlockAudio } from "@/lib/alerts/delivery";
-import { nyTradingDate, reportToCsv, type DailyReport } from "@/lib/options/dailyReport";
+import { nyTradingDate, reportToCsv, groupBets, type DailyReport } from "@/lib/options/dailyReport";
 import { underlyingHeat } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
@@ -392,7 +392,10 @@ function ReportView() {
   const st = useOptionsHunterStore();
   const [date, setDate] = React.useState(nyTradingDate(Date.now()));
   const [msg, setMsg] = React.useState<string | null>(null);
+  const [grouped, setGrouped] = React.useState(true);
+  const [open, setOpen] = React.useState<string | null>(null);
   const r: DailyReport = st.buildReport(date);
+  const bets = React.useMemo(() => groupBets(r.rows), [r.rows]);
   const pct = (v: number | null) => (v === null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`);
   const download = () => {
     const blob = new Blob([reportToCsv(r)], { type: "text/csv;charset=utf-8" });
@@ -415,6 +418,7 @@ function ReportView() {
         <>
           <div className="cor-scores">
             <div><small>إشارات</small><b>{r.totalSignals}</b></div>
+            <div title="نفس السهم ونفس الاتجاه = رهان واحد"><small>رهانات مستقلة</small><b>{bets.length}</b></div>
             <div><small>وصلت +50%</small><b>{r.reached50}</b></div>
             <div><small>وصلت +100%</small><b className="co-hi">{r.reached100}</b></div>
             <div><small>وصلت +200%</small><b>{r.reached200}</b></div>
@@ -424,6 +428,34 @@ function ReportView() {
             <div><small>نسبة +100%</small><b>{r.hitRate100Pct === null ? "عينة صغيرة" : pct(r.hitRate100Pct)}</b></div>
           </div>
           {r.byEarly.length > 0 && <p className="cor-muted">{r.byEarly.map((b) => `${b.bucket}: ${b.count} إشارة · MFE ${pct(b.avgMfePct)} · +100%: ${b.reached100}`).join("  |  ")}</p>}
+          <div className="cor-config">
+            <label><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> تجميع حسب الرهان (السهم + الاتجاه)</label>
+            {bets.length < r.totalSignals && <span className="cor-muted">{r.totalSignals} إشارة = {bets.length} رهاناً فقط — العقود المتشابهة تتحرك معاً.</span>}
+          </div>
+          {grouped ? (
+            <div className="cor-tablewrap">
+              <table className="cor-table">
+                <thead><tr><th>الرهان</th><th>عقود</th><th>أول إشارة (UTC)</th><th>أول عقد</th><th>MFE أول عقد</th><th>MFE الوسيط</th><th>أفضل MFE</th><th>وصلت +100%</th></tr></thead>
+                <tbody>{bets.map((g) => (
+                  <React.Fragment key={g.key}>
+                    <tr onClick={() => setOpen(open === g.key ? null : g.key)} style={{ cursor: "pointer" }}>
+                      <td><b>{g.underlying} {g.right === "C" ? "كول ▲" : g.right === "P" ? "بوت ▼" : ""}</b></td>
+                      <td>{g.rows.length}</td>
+                      <td>{new Date(g.first.discoveredAt).toISOString().slice(11, 16)}</td>
+                      <td>{g.first.label}</td>
+                      <td className={g.first.mfePct >= 100 ? "co-hi" : g.first.mfePct >= 50 ? "co-mid" : ""}>{pct(g.first.mfePct)}</td>
+                      <td className={g.medianMfePct >= 100 ? "co-hi" : g.medianMfePct >= 50 ? "co-mid" : ""}>{pct(g.medianMfePct)}</td>
+                      <td>{pct(g.bestMfePct)}</td>
+                      <td>{g.reached100}/{g.rows.length}</td>
+                    </tr>
+                    {open === g.key && g.rows.map((x) => (
+                      <tr key={x.contractId} className="cor-subrow"><td>↳ {x.label}</td><td></td><td>{new Date(x.discoveredAt).toISOString().slice(11, 16)}</td><td>{x.entry.toFixed(2)} → {x.peak.toFixed(2)}</td><td>{pct(x.mfePct)}</td><td>{pct(x.maePct)}</td><td>{x.quality}</td><td>{x.tracking ? "يُتابع" : ""}</td></tr>
+                    ))}
+                  </React.Fragment>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : (
           <div className="cor-tablewrap">
             <table className="cor-table">
               <thead><tr><th>Contract</th><th>Time (UTC)</th><th>Entry</th><th>Peak</th><th>Last</th><th>MFE</th><th>MAE</th><th>To peak</th><th>Early</th><th>Whale</th><th>Quality</th><th>Trap</th><th>Prints</th><th></th></tr></thead>
@@ -436,6 +468,7 @@ function ReportView() {
               ))}</tbody>
             </table>
           </div>
+          )}
           <p className="cor-muted">{r.note}</p>
         </>
       )}

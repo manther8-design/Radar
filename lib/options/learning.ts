@@ -15,7 +15,7 @@
  * Recency: a trade's weight halves every HALF_LIFE_DAYS so the model follows
  * regime changes. Nothing is used before MIN_TOTAL closed trades.
  */
-import { convictionBand, returnPct, type PaperFeatures, type PaperTrade } from "./paperSim";
+import { betKey, convictionBand, returnPct, type PaperFeatures, type PaperTrade } from "./paperSim";
 
 export const MIN_TOTAL = 30;
 export const MIN_BUCKET = 8;
@@ -79,7 +79,11 @@ const DAY = 86_400_000;
 export function buildModel(all: PaperTrade[], now = Date.now()): LearnedModel {
   const closed = all.filter((t) => t.status !== "OPEN" && (t.source ?? "go") === "go");
   const isWin = (t: PaperTrade) => (returnPct(t) ?? 0) > 0;
-  const w = (t: PaperTrade) => Math.pow(0.5, Math.max(0, (now - (t.exitAt ?? t.entryAt)) / DAY) / HALF_LIFE_DAYS);
+  // v4.23: trades on the same bet (underlying + direction + day) share one vote, so ten SPY puts
+  // from one falling morning do not teach the model ten times the same lesson.
+  const betSize = new Map<string, number>();
+  for (const t of closed) betSize.set(betKey(t), (betSize.get(betKey(t)) ?? 0) + 1);
+  const w = (t: PaperTrade) => Math.pow(0.5, Math.max(0, (now - (t.exitAt ?? t.entryAt)) / DAY) / HALF_LIFE_DAYS) / (betSize.get(betKey(t)) ?? 1);
   const W = closed.reduce((s, t) => s + w(t), 0);
   const base = W > 0 ? closed.reduce((s, t) => s + (isWin(t) ? w(t) : 0), 0) / W : 0;
   const lifts: LearnedModel["lifts"] = {};

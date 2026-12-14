@@ -111,3 +111,29 @@ export function reportToCsv(r: DailyReport): string {
   const lines = r.rows.map((x) => [x.label, new Date(x.discoveredAt).toISOString(), x.entry, x.peak, x.last, x.mfePct.toFixed(1), x.maePct.toFixed(1), x.returnPct.toFixed(1), x.timeToPeakMin.toFixed(1), x.early, x.whale, x.quality, x.trap, x.dte.toFixed(1), x.tradeLevel, r.test].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
   return [head.join(","), ...lines].join("\n");
 }
+
+/**
+ * v4.23: group the day's signals into independent bets — same underlying + direction.
+ * "SPY 2026-12-16 687 P" and "SPY 2026-12-17 683 P" are the same bet ("SPY falls"),
+ * so a single market move is counted once, not thirty times.
+ */
+export interface BetGroup { key: string; underlying: string; right: "C" | "P" | "?"; rows: ReportRow[]; first: ReportRow; bestMfePct: number; medianMfePct: number; reached100: number }
+
+export function betOfLabel(label: string): { underlying: string; right: "C" | "P" | "?" } {
+  const parts = label.trim().split(/\s+/);
+  const last = (parts[parts.length - 1] ?? "").toUpperCase();
+  return { underlying: (parts[0] ?? "?").toUpperCase(), right: last.startsWith("C") ? "C" : last.startsWith("P") ? "P" : "?" };
+}
+
+export function groupBets(rows: ReportRow[]): BetGroup[] {
+  const m = new Map<string, ReportRow[]>();
+  for (const r of rows) { const b = betOfLabel(r.label); const k = `${b.underlying}|${b.right}`; m.set(k, [...(m.get(k) ?? []), r]); }
+  return [...m.entries()].map(([key, rs]) => {
+    const [underlying, right] = key.split("|") as [string, "C" | "P" | "?"];
+    const mfes = rs.map((r) => r.mfePct).sort((a, b) => a - b);
+    const mid = Math.floor(mfes.length / 2);
+    const median = mfes.length % 2 ? mfes[mid] : (mfes[mid - 1] + mfes[mid]) / 2;
+    const first = [...rs].sort((a, b) => a.discoveredAt - b.discoveredAt)[0];
+    return { key, underlying, right, rows: [...rs].sort((a, b) => b.mfePct - a.mfePct), first, bestMfePct: mfes[mfes.length - 1], medianMfePct: median, reached100: rs.filter((r) => r.mfePct >= 100).length };
+  }).sort((a, b) => b.medianMfePct - a.medianMfePct);
+}

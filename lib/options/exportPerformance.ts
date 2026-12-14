@@ -5,7 +5,7 @@
  * Plus a flat CSV of trades for spreadsheets.
  */
 import type { PaperTrade } from "./paperSim";
-import { returnPct } from "./paperSim";
+import { returnPct, betStats } from "./paperSim";
 import type { OiWatch } from "./oiConfirm";
 import type { LearnedModel } from "./learning";
 import type { ExitParams } from "./tuning";
@@ -24,6 +24,7 @@ export function buildExport(x: {
       boardShadowTrades: x.trades.filter((t) => t.source === "board").length,
       closedGo: x.trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN").length,
       modelReady: x.model.ready, baseWinRate: x.model.baseWinRate,
+      independentBetsGo: betStats(x.trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN")),
       callPutBalance: {
         go: { calls: x.trades.filter((t) => (t.source ?? "go") === "go" && t.features?.right === "call").length, puts: x.trades.filter((t) => (t.source ?? "go") === "go" && t.features?.right === "put").length },
         board: { calls: x.trades.filter((t) => t.source === "board" && t.features?.right === "call").length, puts: x.trades.filter((t) => t.source === "board" && t.features?.right === "put").length },
