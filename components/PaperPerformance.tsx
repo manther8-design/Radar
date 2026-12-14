@@ -91,6 +91,18 @@ export function PaperPerformance() {
       <div className="pp-export">
         <button type="button" className="cor-btn" onClick={() => doExport("json")} disabled={!trades.length}>⬇️ تصدير للمراجعة (JSON)</button>
         <button type="button" className="cor-btn" onClick={() => doExport("csv")} disabled={!trades.length}>⬇️ الصفقات (Excel/CSV)</button>
+        <label className="cor-btn" title="استرجاع صفقات من ملف تصدير سابق (sof-performance-….json) أو من نسخة احتياطية في data/backups — يُدمج مع الموجود ولا يحذف شيئاً">
+          ⬆️ استيراد / استرجاع
+          <input type="file" accept="application/json,.json" style={{ display: "none" }} onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            try {
+              const r = useLearnStore.getState().importExport(JSON.parse(await f.text()));
+              alert(r.error ? `تعذّر الاستيراد: ${r.error}` : `تم الاسترجاع: ${r.added} صفقة جديدة، ${r.updated} محدّثة — الإجمالي الآن ${r.total}`);
+            } catch { alert("الملف ليس JSON صالحاً"); }
+          }} />
+        </label>
         <small>ملف JSON يحتوي كل الصفقات ومساراتها والتعلّم والإعدادات — أرسله لـ Claude لمراجعة الأداء.</small>
       </div>
       <p className="pp-help">

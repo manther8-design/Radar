@@ -55,6 +55,8 @@ interface LearnState {
   followIds: () => string[];
   oiVerdictFor: (contractId: string) => OiWatch | null;
   resetTrades: () => void;
+  /** Merge trades / OI checks / journal / exit rules from an exported sof-performance JSON (v4.22). */
+  importExport: (data: unknown) => { added: number; updated: number; total: number; error?: string };
   rebuildModel: () => void;
   /** Applied exit rules per bucket ("all", "premium:…", "dte:…"). */
   exitParams: Record<string, ExitParams>;
@@ -156,6 +158,36 @@ export const useLearnStore = create<LearnState>()(
       },
       oiVerdictFor: (id) => get().oiWatch.find((w) => w.contractId === id && w.verdict !== "PENDING") ?? null,
       resetTrades: () => set({ trades: [], model: emptyModel() }),
+      importExport: (data) => {
+        const d = (data ?? {}) as { trades?: PaperTrade[]; oiWatch?: OiWatch[]; journal?: JournalEntry[]; exitParams?: Record<string, ExitParams>; appVersion?: string; state?: { trades?: PaperTrade[]; oiWatch?: OiWatch[]; journal?: JournalEntry[]; exitParams?: Record<string, ExitParams> } };
+        const src = Array.isArray(d.trades) ? d : d.state && Array.isArray(d.state.trades) ? d.state : null; // export file or raw data/oft-learn-v1.json
+        if (!src || !Array.isArray(src.trades)) return { added: 0, updated: 0, total: get().trades.length, error: "الملف لا يحتوي صفقات (trades)" };
+        // Exports made before v4.10 may hold exits taken on broken pre-market quotes: repair them like the v2 migration.
+        const v = String(d.appVersion ?? "9.9.9").split(".").map(Number);
+        const old = (v[0] ?? 0) < 4 || ((v[0] ?? 0) === 4 && (v[1] ?? 0) < 10);
+        const incoming = src.trades
+          .filter((t) => t && typeof t.id === "string" && typeof t.contractId === "string" && t.entry > 0)
+          .map((t) => (old && exitLooksBroken(t) ? { ...t, status: "OPEN" as const, exit: null, exitAt: null, repaired: true } : t));
+        const byId = new Map(get().trades.map((t) => [t.id, t]));
+        let added = 0, updated = 0;
+        for (const t of incoming) {
+          const cur = byId.get(t.id);
+          if (!cur) { byId.set(t.id, t); added++; continue; }
+          // Same trade in both: keep the more advanced copy (closed beats open, then the later update).
+          const better = (cur.status === "OPEN" && t.status !== "OPEN") || (cur.status === t.status && (t.lastAt ?? 0) > (cur.lastAt ?? 0));
+          if (better) { byId.set(t.id, t); updated++; }
+        }
+        const trades = [...byId.values()].sort((a, b) => b.entryAt - a.entryAt).slice(0, MAX_TRADES);
+        const oiKey = (w: OiWatch) => `${w.contractId}|${w.date}`;
+        const oi = new Map(get().oiWatch.map((w) => [oiKey(w), w]));
+        for (const w of Array.isArray(src.oiWatch) ? src.oiWatch : []) if (w && !oi.has(oiKey(w))) oi.set(oiKey(w), w);
+        const jKey = (j: JournalEntry) => `${j.at}|${j.text}`;
+        const jIds = new Set(get().journal.map(jKey));
+        const journal = [...get().journal, ...(Array.isArray(src.journal) ? src.journal.filter((j) => j && !jIds.has(jKey(j))) : [])].sort((a, b) => b.at - a.at);
+        const exitParams = { ...(src.exitParams ?? {}), ...get().exitParams };
+        set({ trades, oiWatch: [...oi.values()], journal, exitParams, model: buildModel(trades) });
+        return { added, updated, total: trades.length };
+      },
       rebuildModel: () => set({ model: buildModel(get().trades) }),
     }),
     {
