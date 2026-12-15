@@ -3,7 +3,7 @@
  * every dynamic value is escaped.
  */
 import type { OptionsAlert, OptionsAlertType } from "@/lib/options/alertEngine";
-import type { DailyReport } from "@/lib/options/dailyReport";
+import { groupBets, type DailyReport } from "@/lib/options/dailyReport";
 
 export const DEFAULT_TELEGRAM_TYPES: OptionsAlertType[] = ["EARLY WHALE", "STRONG WHALE", "EXIT WARNING"];
 
@@ -46,6 +46,15 @@ export function formatReport(r: DailyReport): string {
     `إشارات مسجلة: <b>${r.totalSignals}</b> · وصلت +100%: <b>${r.reached100}</b> · +50%: ${r.reached50} · انهارت ≤-50%: ${r.collapsed}`,
     `متوسط MFE ${pct(r.avgMfePct)} · متوسط MAE ${pct(r.avgMaePct)} · وسيط الوقت للقمة ${r.medianTimeToPeakMin === null ? "—" : esc(Math.round(r.medianTimeToPeakMin))} د`,
   ];
+  const bets = groupBets(r.rows ?? []);
+  if (bets.length) {
+    lines.push("", `<b>الرهانات المستقلة: ${bets.length}</b> (السهم + الاتجاه — العقود المتشابهة رهان واحد)`);
+    for (const g of bets.slice(0, 6)) lines.push(`• ${esc(g.underlying)} ${g.right === "C" ? "كول ▲" : g.right === "P" ? "بوت ▼" : ""} · ${g.rows.length} عقد · أول عقد ${pct(g.first.mfePct)} · الوسيط ${pct(g.medianMfePct)}`);
+  }
+  if (r.paper) {
+    const p = r.paper;
+    lines.push("", `<b>صفقات «ادخل» اليوم (محاكاة)</b>: ${p.trades} صفقة = ${p.bets} رهاناً · رابحة ${p.betWins}/${p.bets} · ${p.dollars >= 0 ? "+" : ""}${esc(p.dollars)}$`);
+  }
   if (r.byEarly.length) {
     lines.push("", "<b>حسب Early Score</b>");
     for (const b of r.byEarly) lines.push(`• ${esc(b.bucket)}: ${b.count} إشارة · MFE ${pct(b.avgMfePct)} · +100%: ${b.reached100}`);

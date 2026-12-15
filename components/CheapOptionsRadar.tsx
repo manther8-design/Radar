@@ -14,6 +14,7 @@ import { whaleLabel, explosionLabel } from "@/lib/options/scoring";
 import { contractLabel } from "@/lib/options/occ";
 import { unlockAudio } from "@/lib/alerts/delivery";
 import { nyTradingDate, reportToCsv, groupBets, type DailyReport } from "@/lib/options/dailyReport";
+import { SaveStatusChip } from "@/components/SaveStatus";
 import { underlyingHeat } from "@/lib/options/heat";
 import { useRiskStore } from "@/lib/store/riskStore";
 import { earningsBeforeExpiry } from "@/lib/options/scoring";
@@ -130,6 +131,7 @@ export default function CheapOptionsRadar({ overlay = false, page = false, onClo
           {st.testMode && <span className="cor-badge cor-badge-test">TEST · INDICATIVE FEED</span>}
           {st.provider && <span className="cor-badge">{st.provider}</span>}
           {st.tradeLevelAvailable === false && <span className="cor-badge cor-badge-warn" title="لا توجد صفقات فردية — اتجاه الشراء/البيع تقديري">Snapshot-only</span>}
+          <SaveStatusChip />
           {snap && <span className="cor-muted num">{snap.tracked} عقد · {st.lastCycleAt ? new Date(st.lastCycleAt).toLocaleTimeString("en-GB") : "—"}</span>}
         </div>
         <div className="cor-actions">

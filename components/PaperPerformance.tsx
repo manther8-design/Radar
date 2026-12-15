@@ -8,7 +8,10 @@ import * as React from "react";
 import { useLearnStore } from "@/lib/store/learnStore";
 import { paperStats, returnPct, livePnl, type BucketStat } from "@/lib/options/paperSim";
 import { MIN_TOTAL, FEATURE_AR, VALUE_AR, BLOCK_MIN, type LearnedModel } from "@/lib/options/learning";
-import { tuneAll, describeExit, BUCKET_AR, MIN_TUNE_TRADES, type ExitParams } from "@/lib/options/tuning";
+import { tuneAll, describeExit, BUCKET_AR, MIN_TUNE_TRADES, compareExitPolicies, exitParamsFor, type ExitParams } from "@/lib/options/tuning";
+import { abStats, AB_LABEL } from "@/lib/options/paperSim";
+import { riskToday, type RiskSettings } from "@/lib/options/risk";
+import { nyTradingDate } from "@/lib/options/dailyReport";
 import type { JournalEntry } from "@/lib/store/learnStore";
 import { buildExport, tradesCsv, downloadText } from "@/lib/options/exportPerformance";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
@@ -69,6 +72,14 @@ export function PaperPerformance() {
   };
   const boardSt = React.useMemo(() => paperStats(trades.filter((t) => t.source === "board").map((t) => ({ ...t, source: "go" as const }))), [trades]);
   const tuning = React.useMemo(() => tuneAll(trades, exitParams), [trades, exitParams]);
+  const policies = React.useMemo(() => compareExitPolicies(trades.filter((t) => (t.source ?? "go") === "go"), (t) => {
+    const dte = t.features?.dteBucket === "0-2" ? 1 : t.features?.dteBucket === "3-7" ? 5 : 14;
+    return exitParamsFor(exitParams, t.features?.dteBucket ?? "3-7", t.features?.premiumBucket ?? "<0.5", dte);
+  }), [trades, exitParams]);
+  const ab = React.useMemo(() => abStats(trades), [trades]);
+  const risk: RiskSettings = useLearnStore((s) => s.risk);
+  const setRisk = useLearnStore((s) => s.setRisk);
+  const rt = riskToday(trades, nyTradingDate(Date.now()), risk, nyTradingDate);
   const withPaths = trades.filter((t) => (t.source ?? "go") === "go" && t.status !== "OPEN" && (t.path?.length ?? 0) >= 3).length;
   const goTrades = trades.filter((t) => (t.source ?? "go") === "go");
   const open = goTrades.filter((t) => t.status === "OPEN");
@@ -152,6 +163,46 @@ export function PaperPerformance() {
           </tbody></table>
         ) : <small className="pp-help">لا توجد بيانات كافية بعد.</small>}
         {Object.keys(exitParams).length ? <div className="pp-cal">{Object.entries(exitParams).map(([k, p]) => <span key={k}>مطبّق — {BUCKET_AR(k)}: <b>{describeExit(p)}</b> <button type="button" className="rg-toggle" onClick={() => clearExit(k)}>إلغاء</button></span>)}</div> : null}
+      </div>
+
+      <div className="pp-sec">
+        <h4>مقارنة طرق الخروج على نفس الصفقات</h4>
+        <p className="pp-help">نفس صفقات «ادخل» بمسار سعرها الحقيقي، مع حساب ماذا كان سيحدث بكل طريقة خروج. الأعلى متوسطاً مع عينة كافية (30 أو أكثر) هو المرشّح.</p>
+        {policies[0]?.n ? (
+          <table className="pp-t2"><thead><tr><th>طريقة الخروج</th><th>صفقات</th><th>متوسط العائد</th><th>نسبة النجاح</th></tr></thead><tbody>
+            {[...policies].sort((a, b) => b.expectancy - a.expectancy).map((r) => (
+              <tr key={r.key}><td>{r.label}</td><td>{r.n}</td><td className={r.expectancy >= 0 ? "co-call" : "co-put"}>{pct(r.expectancy, 1)}</td><td>{Math.round(r.winRate * 100)}%</td></tr>
+            ))}
+          </tbody></table>
+        ) : <small className="pp-help">لا توجد صفقات مغلقة بمسار سعر بعد.</small>}
+      </div>
+
+      <div className="pp-sec">
+        <h4>اختبار A/B: أي عقد أفضل لنفس الإشارة؟</h4>
+        <p className="pp-help">مع كل صفقة «ادخل» تُفتح في الخلفية صفقات ظل على عقود بديلة لنفس السهم والاتجاه والانتهاء: عند السعر، وقريب، ورخيص بعيد، بنفس نسب الوقف والهدف. لا تدخل في إحصاءات «ادخل» ولا في التعلّم. «مقابل الكاشف» = متوسط الفرق على نفس الإشارات.</p>
+        {ab.some((r) => r.n) ? (
+          <table className="pp-t2"><thead><tr><th>العقد</th><th>صفقات</th><th>نجاح</th><th>متوسط العائد</th><th>مقابل الكاشف</th></tr></thead><tbody>
+            {ab.map((r) => (
+              <tr key={r.variant}><td>{AB_LABEL[r.variant]}</td><td>{r.n}</td><td>{r.n ? Math.round(r.winRate * 100) + "%" : "—"}</td>
+                <td className={r.avgReturn >= 0 ? "co-call" : "co-put"}>{r.n ? pct(r.avgReturn, 1) : "—"}</td>
+                <td className={(r.vsHunter ?? 0) >= 0 ? "co-call" : "co-put"}>{r.vsHunter === null ? "—" : `${pct(r.vsHunter, 1)} (${r.pairs})`}</td></tr>
+            ))}
+          </tbody></table>
+        ) : <small className="pp-help">تبدأ المقارنة مع أول صفقة «ادخل» بعد هذا التحديث. القرار بعد 30 إشارة على الأقل.</small>}
+      </div>
+
+      <div className="pp-sec">
+        <h4>مدير المخاطر اليومي</h4>
+        <div className="pp-risk">
+          <div className="pp-riskbar"><span style={{ width: `${Math.min(100, Math.round(rt.usedPct * 100))}%` }} className={rt.usedPct >= 1 ? "full" : rt.usedPct >= 0.6 ? "warn" : ""} /></div>
+          <small>اليوم: <b className={rt.total >= 0 ? "co-call" : "co-put"}>{rt.total >= 0 ? "+" : ""}{Math.round(rt.total)}$</b> (محقق {Math.round(rt.realized)}$ · مفتوح {Math.round(rt.unrealized)}$) من حد −{risk.dailyLossLimit}$ · رهانات مفتوحة <b>{rt.openBets}/{risk.maxOpenBets}</b></small>
+        </div>
+        <div className="cor-config">
+          <label>حد الخسارة اليومي ($)<input type="number" min={0} step={50} value={risk.dailyLossLimit} onChange={(e) => setRisk({ dailyLossLimit: Math.max(0, Number(e.target.value) || 0) })} /></label>
+          <label>أقصى رهانات مفتوحة<input type="number" min={1} max={20} value={risk.maxOpenBets} onChange={(e) => setRisk({ maxOpenBets: Math.max(1, Number(e.target.value) || 1) })} /></label>
+          <label><input type="checkbox" checked={risk.sizing} onChange={(e) => setRisk({ sizing: e.target.checked })} /> عقدان عند قوة 85 أو أكثر</label>
+        </div>
+        <p className="pp-help">عند بلوغ حد الخسارة لا تُفتح صفقات «ادخل» جديدة لبقية اليوم، وتظهر الإشارة «محجوبة» مع السبب. 0 = بلا حد.</p>
       </div>
 
       {model.ready ? (

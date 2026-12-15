@@ -27,7 +27,14 @@ export interface PaperFeatures {
   gamma?: "neg" | "pos" | "na";
   /** Conviction before adjustments + each adjustment (oi / learned / gamma / regime), v4.19. */
   adj?: { base: number; oi: number; learned: number; gamma: number; regime: number } | null;
+  /** Direction vs the market's day type at entry (v4.24): with the tape, against it, or no trend. */
+  tape?: "with" | "against" | "neutral";
 }
+
+/** v4.24 A/B test: which kind of contract does best on the same signal? */
+export type AbVariant = "hunter" | "atm" | "mid" | "cheap";
+export const AB_BANDS: Record<Exclude<AbVariant, "hunter">, [number, number]> = { atm: [0.40, 0.60], mid: [0.25, 0.40], cheap: [0.08, 0.25] };
+export const AB_LABEL: Record<AbVariant, string> = { hunter: "اختيار الكاشف", atm: "عند السعر Δ0.40–0.60", mid: "قريب Δ0.25–0.40", cheap: "رخيص بعيد Δ0.08–0.25" };
 
 export interface PaperTrade {
   id: string;
@@ -51,8 +58,12 @@ export interface PaperTrade {
   minBid?: number | null;
   lastAt: number;
   features: PaperFeatures;
-  /** "go" = entered on a GO signal · "board" = shadow of a board idea that may never have signalled. */
-  source?: "go" | "board";
+  /** "go" = entered on a GO signal · "board" = shadow of a board idea · "ab" = alternative contract for the same GO signal (v4.24). */
+  source?: "go" | "board" | "ab";
+  /** A/B group (= the GO trade id) and which contract kind this is. */
+  ab?: { group: string; variant: AbVariant; delta: number | null };
+  /** Contracts (v4.24 sizing). Returns are per contract; dollars use qty. */
+  qty?: number;
   /** Compact bid path: [minutes since entry, bid]. Keeps recording after exit until shadowUntil. */
   path?: Array<[number, number]>;
   /** Keep following the contract after exit (for "what if" replays) until this time. */
@@ -87,12 +98,13 @@ export const MAX_HOLD_TRADING_DAYS = 3;
 export const dteBucket = (d: number): PaperFeatures["dteBucket"] => (d <= 2 ? "0-2" : d <= 7 ? "3-7" : d <= 21 ? "8-21" : "22+");
 export const premiumBucket = (p: number): PaperFeatures["premiumBucket"] => (p < 0.5 ? "<0.5" : p < 1 ? "0.5-1" : p < 2 ? "1-2" : "2+");
 
-export function openPaperTrade(x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board"; maxHoldMin?: number | null }): PaperTrade {
+export function openPaperTrade(x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board" | "ab"; maxHoldMin?: number | null; ab?: PaperTrade["ab"]; qty?: number }): PaperTrade {
   return {
     id: `${x.contractId}|${x.now}`, contractId: x.contractId, label: x.label, entryAt: x.now, entryDate: x.date,
     entry: x.ask, stop: x.stop, target: x.target, expiration: x.expiration, status: "OPEN",
     exitAt: null, exit: null, maxBid: 0, lastBid: null, lastAt: x.now, features: x.features,
     source: x.source ?? "go", path: [], shadowUntil: x.now + SHADOW_MS, maxHoldMin: x.maxHoldMin ?? null,
+    ...(x.ab ? { ab: x.ab } : {}), qty: Math.max(1, Math.round(x.qty ?? 1)),
   };
 }
 
@@ -242,8 +254,47 @@ export function paperStats(all: PaperTrade[]): PaperStats {
 export function livePnl(t: PaperTrade): { pct: number; dollars: number; progress: number } | null {
   if (t.lastBid === null || !(t.entry > 0)) return null;
   const pct = (t.lastBid / t.entry - 1) * 100;
-  const dollars = Math.round((t.lastBid - t.entry) * 100);
+  const dollars = Math.round((t.lastBid - t.entry) * 100 * (t.qty ?? 1));
   // −1 = at stop, 0 = at entry, +1 = at target
   const progress = t.lastBid >= t.entry ? (t.lastBid - t.entry) / Math.max(1e-9, t.target - t.entry) : -(t.entry - t.lastBid) / Math.max(1e-9, t.entry - t.stop);
   return { pct, dollars, progress: Math.max(-1, Math.min(1, progress)) };
+}
+
+
+/** Realised $ of a closed trade (qty contracts × 100 shares). */
+export function closedDollars(t: PaperTrade): number {
+  return t.exit === null ? 0 : Math.round((t.exit - t.entry) * 100 * (t.qty ?? 1));
+}
+
+/** "with" when the direction matches the market's trend day, "against" when it fights it. */
+export function tapeOf(dayType: string | null | undefined, right: "call" | "put"): "with" | "against" | "neutral" {
+  if (dayType === "TREND_UP") return right === "call" ? "with" : "against";
+  if (dayType === "TREND_DOWN") return right === "put" ? "with" : "against";
+  return "neutral";
+}
+
+/** A/B comparison: per variant, returns on the same GO signals (paired with the hunter's own contract). */
+export interface AbRow { variant: AbVariant; n: number; winRate: number; avgReturn: number; vsHunter: number | null; pairs: number }
+export function abStats(all: PaperTrade[]): AbRow[] {
+  const closed = all.filter((t) => t.status !== "OPEN" && (t.source === "ab" || (t.source ?? "go") === "go") && t.ab);
+  const byGroup = new Map<string, Map<AbVariant, number>>();
+  for (const t of closed) {
+    const g = byGroup.get(t.ab!.group) ?? new Map<AbVariant, number>();
+    g.set(t.ab!.variant, returnPct(t) ?? 0);
+    byGroup.set(t.ab!.group, g);
+  }
+  const variants: AbVariant[] = ["hunter", "atm", "mid", "cheap"];
+  return variants.map((v) => {
+    const rs: number[] = [], diffs: number[] = [];
+    for (const g of byGroup.values()) {
+      const r = g.get(v);
+      if (r === undefined) continue;
+      rs.push(r);
+      const h = g.get("hunter");
+      if (v !== "hunter" && h !== undefined) diffs.push(r - h);
+    }
+    return { variant: v, n: rs.length, winRate: rs.length ? rs.filter((r) => r > 0).length / rs.length : 0,
+      avgReturn: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : 0,
+      vsHunter: diffs.length ? diffs.reduce((a, b) => a + b, 0) / diffs.length : null, pairs: diffs.length };
+  });
 }

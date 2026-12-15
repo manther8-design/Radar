@@ -82,3 +82,65 @@ export function exitParamsFor(applied: Record<string, ExitParams>, dteBucket: st
 
 export const BUCKET_AR = (k: string) => k === "all" ? "كل الصفقات" : k.startsWith("premium:") ? `سعر العقد ${k.slice(8)}` : k.startsWith("dte:") ? `أيام الانتهاء ${k.slice(4)}` : k;
 export const describeExit = (p: ExitParams) => `وقف ${Math.round(p.stopFrac * 100)}% · هدف ×${p.targetMult} · ${p.maxHoldMin === null ? "حتى 3 أيام" : p.maxHoldMin < 60 * 24 ? `خروج بعد ${p.maxHoldMin >= 60 ? p.maxHoldMin / 60 + " س" : p.maxHoldMin + " د"}` : "خروج بعد يوم"}`;
+
+/* ───────────── v4.24: alternative exit policies on the same entries ───────────── */
+
+/** Sell half at 2× entry, then trail the rest at `trail` below its peak; stop before the half. */
+export function replayHalfTrail(path: Array<[number, number]>, entry: number, stopFrac: number, trail = 0.3): number | null {
+  if (!path.length || !(entry > 0)) return null;
+  const stopPx = entry * (1 - stopFrac);
+  let half = false, peak = 0, last = path[0][1];
+  for (const [, bid] of path) {
+    last = bid;
+    if (!half) {
+      if (bid <= stopPx) return (bid / entry - 1) * 100;
+      if (bid >= entry * 2) { half = true; peak = bid; }
+      continue;
+    }
+    peak = Math.max(peak, bid);
+    if (bid <= peak * (1 - trail)) return (0.5 * (2 - 1) + 0.5 * (bid / entry - 1)) * 100;
+  }
+  return half ? (0.5 * 1 + 0.5 * (last / entry - 1)) * 100 : (last / entry - 1) * 100;
+}
+
+/** Same stop/target, but always out by `closeMin` (NY minute, 15:45) of the entry day. */
+export function replayDayTrade(path: Array<[number, number]>, entry: number, entryAt: number, p: ExitParams, closeMin = 15 * 60 + 45): number | null {
+  const d = new Date(entryAt);
+  const nyMin = Number(d.toLocaleString("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" })) * 60
+    + Number(d.toLocaleString("en-US", { timeZone: "America/New_York", minute: "2-digit" }));
+  const until = Math.max(1, closeMin - nyMin);
+  return replay(path, entry, { ...p, maxHoldMin: until });
+}
+
+/** Trailing stop only (no fixed target): exit when the bid falls `trail` below its peak, or at the stop. */
+export function replayTrailOnly(path: Array<[number, number]>, entry: number, stopFrac: number, trail = 0.4): number | null {
+  if (!path.length || !(entry > 0)) return null;
+  const stopPx = entry * (1 - stopFrac);
+  let peak = entry, last = path[0][1];
+  for (const [, bid] of path) {
+    last = bid;
+    if (bid <= stopPx && peak <= entry) return (bid / entry - 1) * 100;
+    peak = Math.max(peak, bid);
+    if (peak > entry * 1.3 && bid <= peak * (1 - trail)) return (bid / entry - 1) * 100;
+  }
+  return (last / entry - 1) * 100;
+}
+
+export interface ExitPolicyRow { key: string; label: string; n: number; expectancy: number; winRate: number }
+
+/** Compare exit policies on GO trades that have a recorded price path (same entries for all). */
+export function compareExitPolicies(trades: PaperTrade[], current: (t: PaperTrade) => ExitParams): ExitPolicyRow[] {
+  const usable = trades.filter((t) => t.path && t.path.length >= 3 && t.entry > 0 && t.status !== "OPEN");
+  const run = (key: string, label: string, f: (t: PaperTrade) => number | null): ExitPolicyRow => {
+    const rs = usable.map(f).filter((x): x is number => x !== null);
+    return { key, label, n: rs.length, expectancy: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : 0, winRate: rs.length ? rs.filter((r) => r > 0).length / rs.length : 0 };
+  };
+  return [
+    run("actual", "الفعلي (كما أُغلقت)", (t) => (t.exit !== null ? (t.exit / t.entry - 1) * 100 : null)),
+    run("rule", "القاعدة الحالية (إعادة على المسار)", (t) => replay(t.path!, t.entry, current(t))),
+    run("half", "بيع النصف عند الدبل + وقف متحرك 30%", (t) => replayHalfTrail(t.path!, t.entry, current(t).stopFrac)),
+    run("day", "خروج نفس اليوم 15:45", (t) => replayDayTrade(t.path!, t.entry, t.entryAt, current(t))),
+    run("x3", "هدف 3× بنفس الوقف", (t) => replay(t.path!, t.entry, { ...current(t), targetMult: 3, maxHoldMin: null })),
+    run("trail", "بلا هدف · وقف متحرك 40% بعد +30%", (t) => replayTrailOnly(t.path!, t.entry, current(t).stopFrac)),
+  ];
+}

@@ -3,6 +3,7 @@
  * Persisted learning data: paper trades of every GO signal and next-day OI
  * watches. The learned model is derived on demand (not persisted).
  */
+import { DEFAULT_RISK, type RiskSettings } from "@/lib/options/risk";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { fileBackedStorage } from "@/lib/store/fileStorage";
@@ -53,7 +54,12 @@ interface LearnState {
   oiWatch: OiWatch[];
   /** Derived; rebuilt when trades close. */
   model: LearnedModel;
-  openTrade: (x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board"; maxHoldMin?: number | null }) => PaperTrade | null;
+  openTrade: (x: { contractId: string; label: string; ask: number; stop: number; target: number; expiration: string; now: number; date: string; features: PaperFeatures; source?: "go" | "board" | "ab"; maxHoldMin?: number | null; ab?: PaperTrade["ab"]; qty?: number }) => PaperTrade | null;
+  /** v4.24 daily risk manager settings. */
+  risk: RiskSettings;
+  setRisk: (r: Partial<RiskSettings>) => void;
+  /** Mark a trade as part of an A/B group (v4.24). */
+  tagAb: (id: string, ab: NonNullable<PaperTrade["ab"]>) => void;
   updateTrades: (quotes: Record<string, { bid: number | null; mid: number | null }>, now: number, today: string, nyMinute: number) => PaperTrade[];
   watchOi: (items: Array<{ contractId: string; underlying: string; label: string; date: string; oi: number; volume: number }>) => void;
   updateOi: (data: Record<string, { oi: number | null; volume: number | null }>, today: string) => OiWatch[];
@@ -96,7 +102,7 @@ export const useLearnStore = create<LearnState>()(
         const src = x.source ?? "go";
         const open = get().trades.some((t) => t.contractId === x.contractId && t.status === "OPEN" && (t.source ?? "go") === src);
         if (open) return null;
-        const sameBet = get().trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === src
+        const sameBet = src === "ab" ? 0 : get().trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === src
           && t.features?.underlying === x.features.underlying && t.features?.right === x.features.right).length;
         if (sameBet >= MAX_OPEN_PER_BET) return null;
         const tr = openPaperTrade(x);
@@ -167,6 +173,9 @@ export const useLearnStore = create<LearnState>()(
       },
       oiVerdictFor: (id) => get().oiWatch.find((w) => w.contractId === id && w.verdict !== "PENDING") ?? null,
       resetTrades: () => set({ trades: [], model: emptyModel() }),
+      risk: DEFAULT_RISK,
+      setRisk: (r) => set({ risk: { ...get().risk, ...r } }),
+      tagAb: (id, ab) => set({ trades: get().trades.map((t) => (t.id === id ? { ...t, ab } : t)) }),
       importExport: (data) => {
         const d = (data ?? {}) as { trades?: PaperTrade[]; oiWatch?: OiWatch[]; journal?: JournalEntry[]; exitParams?: Record<string, ExitParams>; appVersion?: string; state?: { trades?: PaperTrade[]; oiWatch?: OiWatch[]; journal?: JournalEntry[]; exitParams?: Record<string, ExitParams> } };
         const src = Array.isArray(d.trades) ? d : d.state && Array.isArray(d.state.trades) ? d.state : null; // export file or raw data/oft-learn-v1.json
@@ -213,7 +222,7 @@ export const useLearnStore = create<LearnState>()(
       },
       storage: createJSONStorage(() => fileBackedStorage),
       skipHydration: true,
-      partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn, exitParams: s.exitParams, autoBlock: s.autoBlock, journal: s.journal }),
+      partialize: (s) => ({ trades: s.trades, oiWatch: s.oiWatch, alertsOn: s.alertsOn, exitParams: s.exitParams, autoBlock: s.autoBlock, journal: s.journal, risk: s.risk }),
     },
   ),
 );

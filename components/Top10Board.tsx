@@ -4,6 +4,8 @@
  * its reasoning (thesis, 7 checks, why this contract, risks, plan) and how the
  * contract has performed since it entered the list.
  */
+import { riskToday } from "@/lib/options/risk";
+import { nyTradingDate } from "@/lib/options/dailyReport";
 import * as React from "react";
 import { useTopBoardStore } from "@/lib/store/topBoardStore";
 import { useOptionsHunterStore } from "@/lib/store/optionsHunterStore";
@@ -204,18 +206,31 @@ function ArmedRow({ e, onPlan }: { e: TopEntry; onPlan: () => void }) {
   );
 }
 
+function RiskLine({ trades }: { trades: PaperTrade[] }) {
+  const risk = useLearnStore((s) => s.risk);
+  const rt = riskToday(trades, nyTradingDate(Date.now()), risk, nyTradingDate);
+  return (
+    <div className="pp-risk" title="مدير المخاطر اليومي — يُضبط من صفحة الأداء">
+      <div className="pp-riskbar"><span style={{ width: `${Math.min(100, Math.round(rt.usedPct * 100))}%` }} className={rt.usedPct >= 1 ? "full" : rt.usedPct >= 0.6 ? "warn" : ""} /></div>
+      <small className="num">اليوم {rt.total >= 0 ? "+" : ""}{Math.round(rt.total)}$ / −{risk.dailyLossLimit}$ · رهانات {rt.openBets}/{risk.maxOpenBets}</small>
+    </div>
+  );
+}
+
 function PaperMini({ now }: { now: number }) {
   const trades: PaperTrade[] = useLearnStore((s) => s.trades);
   const open = trades.filter((t) => t.status === "OPEN" && (t.source ?? "go") === "go");
   return (
     <section className="gd-card">
       <h3>صفقات المحاكاة <small className="num">{open.length}</small></h3>
+      <RiskLine trades={trades} />
       {open.length ? open.slice(0, 8).map((t) => {
         const pl = livePnl(t);
         return (
           <div key={t.id} className="gd-pt">
             <div className="gd-pt-top">
-              <b className="num">{t.label}</b>
+              <b className="num">{t.label}{(t.qty ?? 1) > 1 ? <small> ×{t.qty}</small> : null}</b>
+              {t.features?.tape === "against" ? <small className="co-put" title="الاتجاه عكس حركة السوق العامة اليوم">⚠ عكس السوق</small> : null}
               <span className={`num ${pl && pl.pct < 0 ? "co-put" : "co-call"}`}>{pl ? sign(pl.pct) : "—"}<small>{pl ? ` ${pl.dollars >= 0 ? "+" : ""}${pl.dollars}$` : ""}</small></span>
             </div>
             <StopTargetBar p={pl ? pl.progress : null} />

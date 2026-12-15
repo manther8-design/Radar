@@ -34,7 +34,9 @@ import { useLearnStore } from "@/lib/store/learnStore";
 import { learnedAdjustment, learnedBlock, type CandidateFeatures } from "@/lib/options/learning";
 import { exitParamsFor } from "@/lib/options/tuning";
 import { diversify, DEFAULT_DIVERSIFY } from "@/lib/options/portfolio";
-import { dteBucket, premiumBucket, type PaperFeatures } from "@/lib/options/paperSim";
+import { dteBucket, premiumBucket, tapeOf as tapeVsMarket, AB_BANDS, betStats, betKey, closedDollars, type PaperFeatures, type PaperTrade, type AbVariant } from "@/lib/options/paperSim";
+import { riskToday, riskGate, qtyFor } from "@/lib/options/risk";
+import type { TopEntry } from "@/lib/options/topBoard";
 import { parseOcc } from "@/lib/options/occ";
 import { parseYahooChart } from "@/lib/engine/watchSnapshot";
 import { gexNotes, gexAdjust, gammaZone, FLIP_HYSTERESIS, type GexLevels } from "@/lib/options/gex";
@@ -325,6 +327,42 @@ async function earningsAtFor(sym: string, today: string): Promise<number | null>
     earningsCache.set(sym, { date: today, at });
     return at;
   } catch { return null; }
+}
+
+/**
+ * v4.24 A/B test of contract choice: when a GO trade opens, the same signal is also paper-traded on
+ * contracts of the same expiration and direction picked by delta — at the money, near, and cheap
+ * far — with the same stop/target ratios. Over weeks this answers, from live data, which kind of
+ * contract actually pays. These "ab" trades never feed the learning model or the GO statistics.
+ */
+async function openAbShadows(go: PaperTrade, e: TopEntry, features: PaperFeatures): Promise<void> {
+  try {
+    const dte = Math.max(0, Math.round((Date.parse(`${e.expiration}T21:00:00Z`) - Date.now()) / 86_400_000));
+    const q = new URLSearchParams({ dteMin: String(Math.max(0, dte - 1)), dteMax: String(dte + 1), pmin: "0.05", pmax: "100" });
+    const { status, body } = await getJson(`/api/options/chain/${encodeURIComponent(e.underlying)}?${q}`);
+    if (status !== 200) return;
+    const rows = ((body.rows as OptionChainRow[]) ?? []).filter((r) => r.contract.expiration === e.expiration && r.contract.right === e.right && r.contract.id !== e.id);
+    const ls = useLearnStore.getState();
+    ls.tagAb(go.id, { group: go.id, variant: "hunter", delta: e.delta ?? null });
+    const stopFrac = 1 - go.stop / go.entry, targetMult = go.target / go.entry;
+    const r2 = (x: number) => Math.round(x * 100) / 100;
+    for (const [variant, [lo, hi]] of Object.entries(AB_BANDS) as Array<[Exclude<AbVariant, "hunter">, [number, number]]>) {
+      const mid = (lo + hi) / 2;
+      const cands = rows.filter((r) => {
+        const d = Math.abs(r.greeks?.delta ?? NaN), b = r.quote?.bid ?? 0, a = r.quote?.ask ?? 0;
+        return d >= lo && d < hi && b > 0 && a >= b && (a - b) / ((a + b) / 2) <= 0.25;
+      });
+      if (!cands.length) continue;
+      const best = cands.sort((x, y) => Math.abs(Math.abs(x.greeks.delta!) - mid) - Math.abs(Math.abs(y.greeks.delta!) - mid))[0];
+      const ask = best.quote!.ask;
+      ls.openTrade({
+        contractId: best.contract.id, label: `${e.underlying} ${best.contract.expiration} ${best.contract.strike} ${e.right === "call" ? "C" : "P"}`,
+        ask, stop: r2(ask * (1 - stopFrac)), target: r2(ask * targetMult), expiration: e.expiration, now: Date.now(), date: go.entryDate,
+        features: { ...features, premiumBucket: premiumBucket(ask) }, source: "ab", maxHoldMin: go.maxHoldMin ?? null,
+        ab: { group: go.id, variant, delta: best.greeks.delta },
+      });
+    }
+  } catch { /* A/B is best-effort: never disturb the hunter */ }
 }
 
 /**
@@ -687,6 +725,13 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 .map((e) => ({ id: e.id, underlying: e.underlying, right: e.right, conviction: e.conviction, risk: tbs.riskDollars }));
               const blockedIds = diversify(cands, openBook, rules, dayType.kind === "TREND_DOWN" || dayType.kind === "TREND_UP");
               for (const [id, why] of Object.entries(blockedIds)) signals[id] = { ...signals[id], state: "BLOCKED", headline: why };
+              // v4.24 daily risk manager: loss limit + max open independent bets.
+              const rt = riskToday(ls.trades, nyTradingDate(t), ls.risk, nyTradingDate);
+              for (const c of cands) {
+                if (blockedIds[c.id]) continue;
+                const g = riskGate(rt, ls.risk, { underlying: c.underlying, right: c.right }, ls.trades);
+                if (!g.ok) signals[c.id] = { ...signals[c.id], state: "BLOCKED", headline: g.reason ?? "حد المخاطرة" };
+              }
             }
             const fired = useTopBoardStore.getState().applySignals(signals, t);
             for (const e of fired) {
@@ -699,9 +744,11 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
                 buyShareEstimated: e.buyShareEstimated, oiConfirmed: e.oiVerdict === "OPENED",
                 gamma: gammaZone(get().gex[e.underlying], pxOf(e.underlying)),
                 adj: e.adjust ?? null,
+                tape: tapeVsMarket(dayType.kind, e.right),
               };
               const xpo = exitParamsFor(ls.exitParams, dteBucket(e.dte), premiumBucket(ask), e.dte);
-              const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features, maxHoldMin: xpo.maxHoldMin });
+              const opened = ls.openTrade({ contractId: e.id, label: e.label, ask, stop: sig.stop, target: sig.target, expiration: e.expiration, now: t, date: nyTradingDate(t), features, maxHoldMin: xpo.maxHoldMin, qty: qtyFor(e.conviction, ls.risk) });
+              if (opened) void openAbShadows(opened, e, features);
               if (opened && tg.configured && tb.telegramOn) {
                 void postJson("/api/notify/telegram", { kind: "paper", paper: { title: `🤖 دخول آلي (محاكاة) · ${opened.label}`, body: `دخول ${opened.entry} · وقف ${opened.stop} · هدف ${opened.target} · ${sig.okCount}/5 تأكيدات` } }).catch(() => undefined);
               }
@@ -758,7 +805,16 @@ export const useOptionsHunterStore = create<OptionsHunterState>()(
         },
         buildReport: (date) => {
           const test = get().testMode;
-          return buildDailyReport(getMemory(test).all(), date ?? nyTradingDate(Date.now()), test);
+          const day = date ?? nyTradingDate(Date.now());
+          const r = buildDailyReport(getMemory(test).all(), day, test);
+          // v4.24: today's GO paper trades per independent bet
+          const go = useLearnStore.getState().trades.filter((x) => (x.source ?? "go") === "go" && x.entryDate === day);
+          if (go.length) {
+            const closed = go.filter((x) => x.status !== "OPEN");
+            const b = betStats(closed);
+            r.paper = { trades: go.length, bets: new Set(go.map(betKey)).size, betWins: b.wins, dollars: closed.reduce((a, x) => a + closedDollars(x), 0) };
+          }
+          return r;
         },
         sendReport: async (date) => {
           const report = get().buildReport(date);

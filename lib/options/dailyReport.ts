@@ -28,6 +28,8 @@ export interface ReportRow {
 }
 
 export interface DailyReport {
+  /** v4.24: today's GO paper trades, counted per independent bet (filled by the store). */
+  paper?: { trades: number; bets: number; betWins: number; dollars: number };
   date: string;
   test: boolean;
   totalSignals: number;

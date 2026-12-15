@@ -2505,3 +2505,10 @@ a.cor-launcher{text-decoration:none;display:inline-flex;align-items:center}
 /* v4.21: today's auto-added pre-market movers */
 .cor-extras { margin: 6px 0 2px; font-size: 12px; color: var(--cor-gold, #d4af37); }
 .cor-subrow td { opacity: .78; font-size: 12px; }
+
+/* v4.24 risk manager */
+.pp-risk { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.pp-riskbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.pp-riskbar span { display: block; height: 100%; background: #2fbf71; transition: width .3s; }
+.pp-riskbar span.warn { background: #e0a526; }
+.pp-riskbar span.full { background: #e0475b; }
