@@ -93,10 +93,15 @@ export interface BoardOptions {
 export const DEFAULT_BOARD_OPTIONS: BoardOptions = { topN: 50, maxPremium: MAX_TOP_PREMIUM };
 
 /** Small boards: one idea per stock+direction. Large boards: one per stock+direction+expiration. */
-const ideaKeyFor = (topN: number) => (v: { underlying: string; right: string; expiration: string }) =>
-  topN <= 10 ? `${v.underlying}|${v.right}` : `${v.underlying}|${v.right}|${v.expiration}`;
-/** Max entries per stock: 2 on a 10-board, scaling up to 6 on a 50-board. */
-export const perUnderlyingCap = (topN: number) => (topN <= 10 ? MAX_PER_UNDERLYING : Math.max(3, Math.round(topN / 8)));
+/**
+ * v4.25: one idea = one stock + one direction, on every board size. Before, boards larger than 10
+ * keyed ideas by expiration too, so SPY/QQQ — with a new expiration every day — got a separate
+ * "idea" per expiration (up to 6 slots), while single stocks with weekly expirations got one or two.
+ * The board filled up with SPY. The expiration is now just the contract choice inside the idea.
+ */
+const ideaKeyFor = (_topN: number) => (v: { underlying: string; right: string; expiration: string }) => `${v.underlying}|${v.right}`;
+/** Max entries per stock: one call idea + one put idea, whatever the board size. */
+export const perUnderlyingCap = (_topN: number) => MAX_PER_UNDERLYING;
 
 /** Effective strength used for ranking: an AVOID verdict halves it so it gets replaced first. */
 export const effective = (e: Pick<TopEntry, "conviction" | "verdict">) => (e.verdict === "AVOID" ? e.conviction * 0.5 : e.conviction);

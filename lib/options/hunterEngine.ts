@@ -89,6 +89,9 @@ export class OptionsHunterEngine {
 
   ingestChain(rows: OptionChainRow[], now: number): { tracked: number; skipped: number } {
     let skipped = 0;
+    const perUnd = new Map<string, number>();
+    for (const x of this.tracked.values()) perUnd.set(x.state.contract.underlying, (perUnd.get(x.state.contract.underlying) ?? 0) + 1);
+    const undCap = Math.max(150, Math.floor(this.maxTracked / 4));
     for (const row of rows) {
       const id = row.contract.id;
       let t = this.get(id);
@@ -96,6 +99,11 @@ export class OptionsHunterEngine {
         const price = row.lastTrade?.price ?? (row.quote && row.quote.ask > 0 ? (row.quote.bid + row.quote.ask) / 2 : null);
         const dte = daysToExpiration(row.contract.expiration, now);
         if (!isValidMultiplier(row.contract.multiplier) || !inScanUniverse(price, dte, row.contract.right, this.config) || this.tracked.size >= this.maxTracked) { skipped++; continue; }
+        // v4.25 fairness: one underlying (SPY/QQQ with daily expirations) may not take more than a
+        // quarter of all tracking slots, so later symbols in the watchlist are never starved.
+        const und = row.contract.underlying;
+        if ((perUnd.get(und) ?? 0) >= undCap) { skipped++; continue; }
+        perUnd.set(und, (perUnd.get(und) ?? 0) + 1);
         const state = new ContractState(row.contract, now);
         t = { state, phase: null, life: new StateMachine<HunterState>(HUNTER_TRANSITIONS, "DISCOVERED", now) };
         this.tracked.set(id, t);

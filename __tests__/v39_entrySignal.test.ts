@@ -101,10 +101,11 @@ describe("board options", () => {
     thesis: "", checks: [], whyThis: [], risks: [], plan: null, mid: 0.5, bid: 0.48, ask: 0.52, premium: 0.5, underlyingPrice: 10,
     earningsInDays: null, delta: 0.3, iv: 0.4, buyShare: 0.7, buyShareEstimated: true, clusterStrikes: 0, premium15m: 0, at: 0,
   });
-  it("50-board keeps several expirations per stock and respects a custom max price", () => {
+  it("v4.25: any board keeps ONE idea per stock+direction (no SPY flood via daily expirations) and respects a custom max price", () => {
     const views = ["2026-12-11", "2026-12-18", "2026-12-24", "2027-01-15"].map((e, i) => mk(`SPY${i}`, "SPY", e, 70 + i));
     let r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 50, maxPremium: 2 });
-    expect(r.state.entries).toHaveLength(4);
+    expect(r.state.entries).toHaveLength(1);
+    expect(r.state.entries[0].id).toBe("SPY3"); // the strongest expiration wins the idea
     r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 10, maxPremium: 2 });
     expect(r.state.entries).toHaveLength(1);
     r = updateTopBoard(emptyBoard("d"), views, 1, "d", { topN: 50, maxPremium: 0.4 });
